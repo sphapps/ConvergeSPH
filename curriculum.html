@@ -294,6 +294,11 @@ table.ccr-sbs td.div,table.ccr-sbs th.div{border-left:2px solid var(--mgray)}
 table.ccr-sbs input,table.ccr-sbs select{font-size:12px;padding:4px 5px;max-width:none}
 table.ccr-sbs input.nm-in{width:100%;min-width:150px}
 table.ccr-sbs td.nm{width:30%}
+table.ccr-sbs input.tot-in{width:56px;font-weight:700;font-variant-numeric:tabular-nums}
+table.ccr-sbs input.tot-in::placeholder{color:var(--text);opacity:1}
+table.ccr-sbs input.tot-in.ov{background:var(--ltblue)}
+table.ccr-sbs .tot-calc{display:block;font-size:10px;font-weight:400;color:var(--dgray);margin-top:2px}
+table.ccr-sbs .tot-calc[hidden]{display:none}
 table.ccr-sbs td.acts-c{white-space:nowrap;width:1%}
 table.ccr-sbs td.acts-c .rrm{margin-left:2px}
 table.ccr-sbs td.acts-c .rrm:disabled{opacity:.35;cursor:default}
@@ -2678,7 +2683,7 @@ function fieldHTML(f,r,w){
     case 'note':
       ctl=`<div class="ccr-note">${esc(f.text||'')}</div>`;break;
     case 'sbs':
-      ctl=sbsHTML(f,Array.isArray(v)?v:[],dis);break;
+      ctl=sbsHTML(f,Array.isArray(v)?v:[],dis,w[sbsTotKey(f.key)]);break;
     default:
       ctl=`<input id="${esc(id)}" data-k="${esc(f.key)}" value="${esc(v??'')}"${dis}>`;
   }
@@ -2707,7 +2712,19 @@ function sbsTotals(rows){
   const p=rows.filter(r=>!isBlank(r.pc)&&sbsSt(r)!=='Delete').reduce((s,r)=>s+n(r.pcr),0);
   return {o,p};
 }
-function sbsHTML(f,rows,dis){
+// Typed-in totals override the calculated ones. Stored beside the rows as
+// answers[<key>__tot] = {o,p}; a blank side falls back to the calculation.
+const sbsTotKey=k=>k+'__tot';
+function sbsTotalsOv(rows,ov){
+  const c=sbsTotals(rows),o=ov||{};
+  return {o:isBlank(o.o)?c.o:String(o.o).trim(),p:isBlank(o.p)?c.p:String(o.p).trim(),calc:c};
+}
+function sbsTotCell(k,side,calc,ov,dis){
+  const v=isBlank(ov)?'':String(ov),on=v!=='';
+  return `<input class="tot-in${on?' ov':''}" data-sbstk="${k}" data-side="${side}" value="${esc(v)}" placeholder="${calc}" aria-label="${side==='o'?'Original':'Proposed'} total credits (calculated: ${calc}; type to override)" title="Calculated: ${calc}. Type a number to override; clear it to go back to the calculation."${dis}>`+
+    `<span class="tot-calc" data-sbs-calc="${side}"${on&&v!==String(calc)?'':' hidden'}>calc. ${calc}</span>`;
+}
+function sbsHTML(f,rows,dis,ov){
   const k=esc(f.key),n=rows.length;
   const sel=(i,c,v,opts,cls,lab)=>`<select class="${cls}" data-sbsk="${k}" data-i="${i}" data-c="${c}" aria-label="${lab}"${dis}><option value=""></option>${opts.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>`;
   const LAB={oc:'course',ocr:'credits',ot:'times taken',orse:'required, selective or elective',pc:'course',pcr:'credits',pt:'times taken',prse:'required, selective or elective'};
@@ -2719,7 +2736,7 @@ function sbsHTML(f,rows,dis){
   };
   const tdCls=c=>c==='pc'?' class="div nm"':(c==='oc'?' class="nm"':'');
   const acts=i=>dis?'':`<button type="button" class="rrm" data-sbs-mv="${i}|-1" data-sbsk="${k}" aria-label="Move row ${i+1} up" title="Move up"${i===0?' disabled':''}>▲</button><button type="button" class="rrm" data-sbs-mv="${i}|1" data-sbsk="${k}" aria-label="Move row ${i+1} down" title="Move down"${i===n-1?' disabled':''}>▼</button><button type="button" class="rrm" data-sbs-rm="${i}" data-sbsk="${k}" aria-label="Delete row ${i+1}" title="Delete row">✕</button>`;
-  const t=sbsTotals(rows);
+  const t=sbsTotals(rows);ov=ov||{};
   const hdr=['Course #/Name','# of credits','# of times taken','Required, Selective or Elective'];
   return `<div class="ccr-sbs-wrap"><table class="ccr-sbs"><thead>
     <tr><th rowspan="2">Same, Add, Revise, Delete</th><th colspan="4" class="grp">Original</th><th colspan="4" class="grp div">Proposed</th><th rowspan="2"><span class="sr-only">Row actions</span></th></tr>
@@ -2727,7 +2744,7 @@ function sbsHTML(f,rows,dis){
     <tbody>${rows.map((row,i)=>`<tr><td>${sel(i,'os',sbsSt(row),SBS_ST,'st-in',`Row ${i+1} same, add, revise or delete`)}</td>${SBS_EDIT_COLS.map(c=>`<td${tdCls(c)}>${cell(i,c,row)}</td>`).join('')}
       <td class="acts-c">${acts(i)}</td></tr>`).join('')
       ||`<tr><td colspan="10" class="empty-row">No rows. ${dis?'':'Use “+ Add row”, or “Start from catalog” to copy the program’s courses.'}</td></tr>`}</tbody>
-    <tfoot><tr><td colspan="2">Total credits</td><td data-sbs-tot="o">${t.o}</td><td colspan="2"></td><td class="div">Total credits</td><td data-sbs-tot="p">${t.p}</td><td colspan="3"></td></tr></tfoot>
+    <tfoot><tr><td colspan="2">Total credits</td><td data-sbs-tot="o">${sbsTotCell(k,'o',t.o,ov.o,dis)}</td><td colspan="2"></td><td class="div">Total credits</td><td data-sbs-tot="p">${sbsTotCell(k,'p',t.p,ov.p,dis)}</td><td colspan="3"></td></tr></tfoot>
   </table></div>${dis?'':`<div class="sbs-add acts"><button type="button" class="btn btn-s" data-sbs-add="${k}">+ Add row</button><button type="button" class="btn btn-s" data-sbs-reset="${k}">Start from catalog</button></div>`}`;
 }
 // Revision cards. Returns true when the event was theirs.
@@ -2824,8 +2841,18 @@ function ccrOnInput(e){
     else{if(row[el.dataset.c]===el.value)return;row[el.dataset.c]=el.value;}
     markDirty();
     // Update the totals in place — re-rendering would steal focus mid-typing.
-    const t=sbsTotals(rows),tb=el.closest('table');
-    if(tb){const o=tb.querySelector('[data-sbs-tot="o"]'),p=tb.querySelector('[data-sbs-tot="p"]');if(o)o.textContent=t.o;if(p)p.textContent=t.p;}
+    sbsRefreshCalc(el.closest('table'),rows);
+    return;
+  }
+  if(el.dataset.sbstk){
+    const tk=sbsTotKey(el.dataset.sbstk),side=el.dataset.side,ov=(w[tk]&&typeof w[tk]==='object')?w[tk]:(w[tk]={});
+    const v=el.value.trim();
+    if((ov[side]??'')===v)return;
+    if(v)ov[side]=v;else delete ov[side];
+    if(!Object.keys(ov).length)delete w[tk];
+    markDirty();
+    const rows=Array.isArray(w[el.dataset.sbstk])?w[el.dataset.sbstk]:[];
+    sbsRefreshCalc(el.closest('table'),rows);
     return;
   }
   const k=el.dataset.k;if(!k)return;
@@ -2836,6 +2863,19 @@ function ccrOnInput(e){
   if(cnt&&f){const ci=countInfo(f,el.value);cnt.textContent=countText(ci);cnt.classList.toggle('over',!!(ci&&ci.over));}
   markDirty();
   if(el.tagName==='SELECT')reRenderBody();   // branching may have changed
+}
+// Refresh the calculated totals in place — re-rendering would steal focus mid-typing.
+function sbsRefreshCalc(tb,rows){
+  if(!tb)return;
+  const t=sbsTotals(rows);
+  ['o','p'].forEach(side=>{
+    const inp=tb.querySelector(`.tot-in[data-side="${side}"]`),hint=tb.querySelector(`[data-sbs-calc="${side}"]`);if(!inp)return;
+    const calc=t[side],v=inp.value.trim();
+    inp.placeholder=calc;inp.title=`Calculated: ${calc}. Type a number to override; clear it to go back to the calculation.`;
+    inp.setAttribute('aria-label',`${side==='o'?'Original':'Proposed'} total credits (calculated: ${calc}; type to override)`);
+    inp.classList.toggle('ov',v!=='');
+    if(hint){hint.textContent='calc. '+calc;hint.hidden=!(v!==''&&v!==String(calc));}
+  });
 }
 function ccrOnClick(e){
   if(crReadOnly)return;
@@ -3089,7 +3129,7 @@ function answerHTML(f,r,w){
   if(f.type==='links')return String(v).split(/\n+/).map(s=>s.trim()).filter(Boolean)
     .map(s=>/^https?:\/\//i.test(s)?`<a href="${esc(s)}" target="_blank" rel="noopener">${esc(s)}</a>`:esc(s)).join('<br>');
   if(f.type==='sbs'){
-    const t=sbsTotals(v);
+    const t=sbsTotalsOv(v,w[sbsTotKey(f.key)]);
     return `<table class="pk-sbs"><thead><tr><th rowspan="2">S/A/R/D</th><th colspan="4">Original</th><th colspan="4">Proposed</th></tr>
       <tr><th>Course</th><th>Cr</th><th>Times</th><th>R/S/E</th><th>Course</th><th>Cr</th><th>Times</th><th>R/S/E</th></tr></thead>
       <tbody>${v.map(sbsNorm).map(row=>`<tr>${SBS_OUT_COLS.map(c=>`<td>${esc(row[c]??'')}</td>`).join('')}</tr>`).join('')}</tbody>
@@ -3585,7 +3625,7 @@ function odSbsModel(d,r,w){
   const cat=r.ohsu_category===2?'Category II':r.ohsu_category===3?'Category III':'Category II/III';
   const prog=ccrCtx(r,'program.title')||itemProgramLabel(r);
   const B=[{t:'head',title:'Curriculum Side-by-side',sub:prog,intro:`Supplemental material for the ${cat} proposal.`},
-    {t:'sbs',rows,tot:sbsTotals(rows)},...K.extras(),odFootBlock(d)];
+    {t:'sbs',rows,tot:sbsTotalsOv(rows,w[sbsTotKey('sbs')])},...K.extras(),odFootBlock(d)];
   return {blocks:B,landscape:true,file:odFileName(['OHSU','Side-by-side',ccrCtx(r,'program.name')||prog,seasonLabel(r.season_id)])};
 }
 const OD_MODEL={ohsu_cat2:odProgramModel,ohsu_cat3:odProgramModel,ohsu_new_course:odNewCourseModel,ohsu_sbs:odSbsModel};
