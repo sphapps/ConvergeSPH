@@ -306,6 +306,27 @@ table.ccr-sbs select.st-in{width:86px}
 table.ccr-sbs select.rse-in{width:96px}
 table.ccr-sbs tfoot td{font-weight:700;background:var(--surface-2);font-variant-numeric:tabular-nums}
 .sbs-add{margin-top:8px}
+/* Financial Prospectus grid (OHSU dual degree/certificate) */
+table.ccr-fin{width:100%;border:1px solid var(--rowline);border-radius:6px}
+table.ccr-fin th{position:static;font-size:10.5px;padding:6px;text-transform:none;letter-spacing:0;white-space:normal}
+table.ccr-fin td{padding:3px 4px;font-size:12px;vertical-align:middle}
+table.ccr-fin td.lb{min-width:170px;font-weight:600}
+table.ccr-fin input{font-size:12px;padding:4px 5px;max-width:none}
+table.ccr-fin input.fv{width:100%;min-width:84px;text-align:right;font-variant-numeric:tabular-nums}
+table.ccr-fin input.fy{width:100%;min-width:64px;text-align:center;font-weight:700}
+table.ccr-fin input.fn{width:100%;min-width:120px}
+table.ccr-fin input.fl{width:100%;min-width:150px}
+table.ccr-fin tr.sec td{background:var(--surface-2);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+table.ccr-fin tr.tot td{font-weight:700;background:var(--surface-2);font-variant-numeric:tabular-nums}
+table.ccr-fin td.cv{text-align:right;padding-right:9px}
+table.ccr-fin td.neg{color:var(--txred,#b3261e)}
+.od-fin{width:100%;border:1px solid var(--mgray);font-size:11.5px;margin-top:6px}
+.od-fin th,.od-fin td{padding:4px 6px!important;font-size:11.5px!important;border-bottom:1px solid var(--rowline);vertical-align:top}
+.od-fin thead th{position:static;text-transform:none;letter-spacing:0;white-space:normal}
+.od-fin td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.od-fin tr.sec td{font-weight:700;background:var(--surface-2)}
+.od-fin tr.tot td{font-weight:700}
+.chip.sp{background:var(--ltblue);color:var(--text);border:1px solid transparent}
 .chip.ccr{background:var(--surface-2);color:var(--dgray);border:1px solid var(--rowline)}
 .chip.ccr.full{background:var(--ltgrn);color:var(--txgrn);border-color:transparent}
 
@@ -802,6 +823,19 @@ document.addEventListener('click',function(e){
           <select id="im-inst"><option value="both">PSU and OHSU</option><option value="PSU">PSU only</option><option value="OHSU">OHSU only</option></select>
           <div class="hint">Sets which stages this change goes through. Set automatically from level until you change it.</div>
         </div>
+        <div class="full" id="im-sp-wrap"><label for="im-sp">Special processes</label>
+          <select id="im-sp">
+            <option value="">None</option>
+            <option value="ohsu_dual_degree">OHSU: New dual degree/certificate (Category II)</option>
+          </select>
+          <div class="hint" id="im-sp-hint"></div>
+        </div>
+        <div class="full" id="im-partner-wrap"><label for="im-partner">Combined with (second program)</label><select id="im-partner"></select>
+          <div class="extbox" id="im-ext-partner">
+            <input id="im-partner-ext" placeholder="Program name, e.g. Nursing MS" aria-label="Second program name (non-SPH)">
+            <div class="hint">For a program outside SPH. It won't be linked to a program record.</div>
+          </div>
+        </div>
 
         <div class="sect">People and dates</div>
         <div><label for="im-fac">Initiated by</label><select id="im-fac"></select>
@@ -977,6 +1011,7 @@ let PACKET_KEY='';          // selected packet on the CCR tab
 // Numbered revisions on OHSU Category II / III forms (cc_005)
 let REVS={};                // revision id -> cc_revisions row
 let REV_READY=false;        // false until cc_005 has been run
+let SP_READY=false;         // special processes (cc_009): false until it has been run
 let crRevEdit={};           // revision id -> working copy while the CCR modal is open
 
 const isAdmin=()=>TIER==='admin';
@@ -1010,8 +1045,31 @@ const FIELD_LBL={
   ohsu_category:'OHSU category',institutions:'approval tracks',initiated_by_name:'initiated by',initiated_by_faculty_id:'initiated by',
   initiated_on:'initiated on',apcc_meeting_id:'APCC meeting',description:'summary',justification:'justification',
   status_note:'status notes',disposition:'disposition',approval_state:'approval',created_by:'owner',
-  is_external:'non-SPH target',external_name:'non-SPH name',course_number:'course number'
+  is_external:'non-SPH target',external_name:'non-SPH name',course_number:'course number',
+  special_process:'special process',partner_program_id:'second program',partner_external_name:'second program'
 };
+/* ── Special processes (cc_009) ──
+   A change can follow a special process instead of the usual one. Each
+   process says which OHSU forms it replaces and which it brings along; the
+   PSU side never changes. ohsu_dual_degree = OHSU Policy 02-50-055 §5.B.iii:
+   a new dual degree/certificate combining two existing programs, filed on
+   OHSU's Category II (New Dual Degree/Certificate) form. */
+const SP_DUAL='ohsu_dual_degree';
+const SP={
+  [SP_DUAL]:{label:'OHSU: New dual degree/certificate (Category II)',chip:'Dual degree',
+    kind:'New dual degree/certificate',
+    replaces:new Set(['ohsu_cat2','ohsu_cat3']),   // its own Category II form takes their place
+    brings:new Set(['ohsu_sbs']),                  // Program of Study: one side-by-side table per degree
+    hint:'Files OHSU’s Category II (New Dual Degree/Certificate) form and Financial Prospectus in place of the regular Category II/III form, with a side-by-side for each degree. The PSU process doesn’t change.'}
+};
+const isDual=r=>!!r&&r.special_process===SP_DUAL;
+// The second program on a dual degree/certificate change: {id, name, title, prog}.
+function partnerOf(r){
+  if(!isDual(r))return null;
+  if(r.partner_program_id!=null&&PROGRAMS[r.partner_program_id]){const p=PROGRAMS[r.partner_program_id];return {id:p.id,name:p.name||'',title:progTitle(p),prog:p};}
+  if(r.partner_external_name)return {id:null,name:r.partner_external_name,title:r.partner_external_name,prog:null};
+  return null;
+}
 const shortStage=s=>STAGE_SHORT[s.key]||s.label;
 
 /* ── DATES ── */
@@ -1089,14 +1147,16 @@ function targetLabel(r){
 }
 // Program column for an item: a non-SPH program change shows its typed name.
 function itemProgramLabel(r){
-  if(r.target_kind==='program'&&r.is_external)return (r.external_name||'Program')+' (non-SPH)';
-  return programLabel(r.program_id);
+  const pt=r.target_kind==='program'?partnerOf(r):null,plus=pt?' + '+pt.name+(pt.id==null?' (non-SPH)':''):'';
+  if(r.target_kind==='program'&&r.is_external)return (r.external_name||'Program')+' (non-SPH)'+plus;
+  return programLabel(r.program_id)+plus;
 }
 function programLabel(id){
   if(id==null||id==='')return 'Other';
   return PROGRAMS[id]?.name||'Other';
 }
 function kindLabel(r){
+  if(r.special_process&&SP[r.special_process]&&r.target_kind==='program')return SP[r.special_process].kind;
   if(r.target_kind==='course')return r.action==='add'?'New course':r.action==='remove'?'Remove course':'Course change';
   return r.action==='add'?'New program':r.action==='remove'?'Remove program':'Program change';
 }
@@ -1179,10 +1239,13 @@ async function loadData(){
     q('course_prerequisites'),q('course_prerequisite_groups'),q('course_corequisites'),
     q('cc_revisions'),q('program_course_groups')
   ]);
+  const spR=await sb.from('cc_items').select('special_process,partner_program_id,partner_external_name').limit(1);
+  SP_READY=!spR.error;
   CCR_READY=!fdR.error&&!ccR.error;
   REV_READY=!rvR.error;
   REVS={}; if(REV_READY)(rvR.data||[]).forEach(v=>{REVS[v.id]=v;});
   FORM_DEFS=CCR_READY?(fdR.data||[]):[];
+  FORM_DEFS.forEach(sbsAddDegree2);
   CCR={}; if(CCR_READY)(ccR.data||[]).forEach(c=>{CCR[c.item_id]=c;});
   PROG_COURSES=pcR.error?[]:(pcR.data||[]);
   PROG_GROUPS=pcgR.error?[]:(pcgR.data||[]);
@@ -1462,6 +1525,9 @@ function fillItemSelects(r){
     '<option value="__ext__">Other (non-SPH program)…</option>';
   $('im-assoc').innerHTML='<option value="">Other / none</option>'+
     progs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}${p.credential?' ('+esc(p.credential)+')':''}</option>`).join('');
+  $('im-partner').innerHTML='<option value="">— choose the second program —</option>'+
+    progs.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}${p.credential?' ('+esc(p.credential)+')':''}</option>`).join('')+
+    '<option value="__ext__">Other (non-SPH program)…</option>';
   const fac=Object.values(FACULTY).sort((a,b)=>String(a.last_name||'').localeCompare(String(b.last_name||''))||String(a.first_name||'').localeCompare(String(b.first_name||'')));
   // If the stored initiator isn't in the loaded directory (placeholder, or the
   // view failed to load), keep a stand-in option so saving doesn't erase it.
@@ -1491,6 +1557,22 @@ function renderFacets(){
     ||'<span class="muted" style="font-size:12px">No options configured.</span>';
 }
 function imSync(){
+  // Special process first: a dual degree/certificate is a change to an
+  // existing program, filed as OHSU Category II.
+  const sp=SP_READY?val('im-sp'):'';
+  $('im-sp-wrap').style.display=SP_READY?'':'none';
+  const dual=sp===SP_DUAL;
+  if(dual){
+    if(radioVal('im-target')!=='program')setRadio('im-target','program');
+    if(radioVal('im-action')!=='edit')setRadio('im-action','edit');
+    setv('im-cat','2');
+  }
+  $('im-tgt-course').disabled=imReadOnly||dual;
+  $('im-act-remove').disabled=imReadOnly||dual;
+  $('im-cat').disabled=imReadOnly||dual;
+  $('im-sp-hint').textContent=sp&&SP[sp]?SP[sp].hint:'';
+  $('im-partner-wrap').style.display=dual?'':'none';
+  $('im-ext-partner').classList.toggle('on',dual&&val('im-partner')==='__ext__');
   const tgt=radioVal('im-target');
   let act=radioVal('im-action');
   // New programs are out of scope for this module (for now).
@@ -1609,6 +1691,9 @@ function openItem(id,src){
   imFacets=new Set(f?(f.change_facets||[]):[]);
   setv('im-level',f?f.student_level:'GR');
   setv('im-cat',f&&f.ohsu_category?String(f.ohsu_category):'');
+  setv('im-sp',f&&f.special_process?f.special_process:'');
+  setv('im-partner',f&&f.partner_external_name?'__ext__':(f&&f.partner_program_id!=null?f.partner_program_id:''));
+  setv('im-partner-ext',f&&f.partner_external_name?f.partner_external_name:'');
   setv('im-inst',f?f.institutions:'both');
   instTouched=!!f;
   if(f&&f.initiated_by_faculty_id){setv('im-fac',f.initiated_by_faculty_id);setv('im-fac-other','');}
@@ -1710,6 +1795,17 @@ function readForm(){
   const f=val('im-fac');
   if(f==='__other__')p.initiated_by_name=N(val('im-fac-other'));
   else if(f)p.initiated_by_faculty_id=f;
+  // Special process + second program. Only sent once cc_009 has run, so the
+  // page keeps saving against the old table until then.
+  if(SP_READY){
+    const sp=tgt==='program'?N(val('im-sp')):null;
+    p.special_process=sp;p.partner_program_id=null;p.partner_external_name=null;
+    if(sp===SP_DUAL){
+      if(val('im-partner')==='__ext__')p.partner_external_name=N(val('im-partner-ext'));
+      else p.partner_program_id=N(val('im-partner'));
+      p.ohsu_category=2;
+    }
+  }
   return p;
 }
 function suggestTitle(p){
@@ -1722,6 +1818,7 @@ function suggestTitle(p){
     return (code||'Course')+' – Course change'+tail;
   }
   const pn=(p.is_external?p.external_name:(PROGRAMS[p.program_id]&&PROGRAMS[p.program_id].name))||'Program';
+  if(isDual(p)){const pt=partnerOf(p);return pn+(pt?' + '+pt.name:'')+' – New dual degree/certificate';}
   if(p.action==='remove')return pn+' – Remove program';
   return pn+' – Program change'+tail;
 }
@@ -1739,6 +1836,11 @@ function targetKey(p){
       return k?'new:'+k:null;
     }
     return p.course_id?'c:'+p.course_id+'|'+(itemSide(p)||''):null;
+  }
+  if(isDual(p)){
+    const a=p.is_external?'x:'+String(p.external_name??'').trim().toLowerCase():'p:'+(p.program_id??'');
+    const b=p.partner_external_name?'x:'+String(p.partner_external_name).trim().toLowerCase():'p:'+(p.partner_program_id??'');
+    return 'dd:'+[a,b].sort().join('+');
   }
   if(p.is_external){const n=String(p.external_name??'').trim().toLowerCase();return n?'xp:'+n:null;}
   return p.program_id?'p:'+p.program_id:null;
@@ -1786,6 +1888,11 @@ async function saveItem(){
   if(sideMissing(p)){const c=COURSES[p.course_id];return imError(`${courseCode(c)} is slash-listed. Choose ${sideCode(c,c.number)} or ${sideCode(c,c.number2)} in the Course list.`);}
   if(p.target_kind==='program'&&p.is_external&&!p.external_name)return imError("Enter the non-SPH program's name.");
   if(p.target_kind==='program'&&!p.is_external&&!p.program_id)return imError('Choose the program this change applies to.');
+  if(isDual(p)){
+    if(val('im-partner')==='__ext__'&&!p.partner_external_name)return imError("Type the second program's name.");
+    if(!p.partner_program_id&&!p.partner_external_name)return imError('Choose the second program this dual degree/certificate combines with.');
+    if(p.partner_program_id&&!p.is_external&&String(p.partner_program_id)===String(p.program_id))return imError('The second program must be a different program.');
+  }
   if(val('im-fac')==='__other__'&&!p.initiated_by_name)return imError('Type the name of the person who initiated this change.');
   // Edits are only checked when they move the change onto a different course,
   // program or season, so duplicates entered before this rule stay editable.
@@ -2140,7 +2247,7 @@ const REL_LBL={core_required:'Core required',program_required:'Program required'
 const REL_ORDER=['core_required','program_required','elective','culminating_experience','other'];
 const REL_CR={core_required:'core_credits',program_required:'program_credits',elective:'elective_credits',
   culminating_experience:'culminating_credits',other:'other_credits'};
-const ANSWER_TYPES=new Set(['text','textarea','select','yesno','number','date','links','sbs','checks']);
+const ANSWER_TYPES=new Set(['text','textarea','select','yesno','number','date','links','sbs','checks','finp']);
 const SBS_ST=['Same','Add','Revise','Delete'],SBS_RSE=['Required','Selective','Elective'];
 const SBS_COLS=['os','oc','ocr','ot','orse','ps','pc','pcr','pt','prse'];
 // One Same/Add/Revise/Delete choice per row covers both sides. Rows keep it in
@@ -2171,8 +2278,14 @@ function courseCatForm(d,r){
     r.institutions!=='PSU'&&Number(r.ohsu_category)===cat;
 }
 function formApplies(d,r){
-  if(courseCatForm(d,r))return true;
   const a=(d.definition&&d.definition.applies)||{};
+  // Special processes: a form made for one applies only to changes following
+  // it; the process swaps out the forms it replaces and brings its own along.
+  const sp=r.special_process||null,spd=sp&&SP[sp];
+  if(a.special_process&&!a.special_process.includes(sp))return false;
+  if(spd&&spd.replaces.has(d.form_key))return false;
+  if(spd&&spd.brings.has(d.form_key)&&r.institutions!=='PSU')return true;
+  if(courseCatForm(d,r))return true;
   if(a.action&&!a.action.includes(r.action))return false;
   if(a.target&&!a.target.includes(r.target_kind))return false;
   if(a.inst==='P'&&r.institutions==='OHSU')return false;
@@ -2205,6 +2318,7 @@ function condOK(c,r,w){
   if(c.facet)return (r.change_facets||[]).includes(c.facet);
   if(c.level)return c.level.includes(r.student_level);
   if(c.target)return c.target.includes(r.target_kind);
+  if(c.special)return c.special.includes(r.special_process||'');
   return true;
 }
 function visibleSections(d,r,w){
@@ -2218,7 +2332,7 @@ function formProgress(d,r,w){
   if(revSupported(d)&&revList(w).length){gen.add('summary');const t=revTargetKey(d);if(t)gen.add(t);}
   visibleSections(d,r,w).forEach(({fields})=>fields.forEach(f=>{
     if(!ANSWER_TYPES.has(f.type))return;
-    total++;if(gen.has(f.key)||!isBlank(w[f.key]))done++;
+    total++;if(gen.has(f.key)||(f.type==='finp'?finHasData(w[f.key]):!isBlank(w[f.key])))done++;
   }));
   return {total,done};
 }
@@ -2406,6 +2520,14 @@ function ccrCtx(r,key){
     case 'program.degree':return progDegree(p);
     case 'program.requirements_text':return p?progReqText(p.id):'';
     case 'program.sbs':return p?progSbs(p.id):[];
+    // Dual degree/certificate (special process): the second program.
+    case 'item.term_ay':{const y=seasonYears(r.season_id);return 'Fall '+y[0]+', AY '+y[0]+'-'+y[1].slice(2);}
+    case 'partner.title':{const t=partnerOf(r);return t?t.title:'';}
+    case 'partner.sbs':{const t=partnerOf(r);return t&&t.prog?progSbs(t.prog.id):[];}
+    case 'dual.degrees':{const t=partnerOf(r);return [...new Set([progDegree(p),t?progDegree(t.prog):''].filter(Boolean))].join(' and ');}
+    case 'dual.majors':{const t=partnerOf(r);return [p?p.name:(r.is_external?r.external_name:''),t?t.name:''].filter(Boolean).join('; ');}
+    case 'dual.prog_name':{const t=partnerOf(r);const a=p?p.name:(r.is_external?r.external_name||'':'');
+      return [a,t?t.name:''].filter(Boolean).join(' / ')+(t?' dual degree/certificate':'');}
   }
   return '';
 }
@@ -2502,6 +2624,9 @@ function renderCcr(){
   $('btn-cr-save').style.display=(none||crReadOnly)?'none':'';
   $('btn-cr-print').style.display=none?'none':'';
   $('btn-cr-docx').style.display=(!none&&crForms[crTab]&&OD_MODEL[crForms[crTab].form_key])?'':'none';
+  const isFin=!none&&crForms[crTab]&&crForms[crTab].form_key===FIN_KEY;
+  $('btn-cr-docx').textContent=isFin?'⬇ Excel':'⬇ Word';
+  $('btn-cr-docx').title=isFin?'Download this tab as an Excel workbook in OHSU’s Financial Prospectus layout, including unsaved answers':'Download the form on this tab as a Word document, including unsaved answers';
   if(none){
     $('cr-tabs').style.display='none';
     let why='No CCR forms apply to this change. Forms are chosen from the action, whether it is a course or a program, the approval tracks, the level, and the OHSU category.';
@@ -2521,7 +2646,10 @@ function renderCcr(){
    used on every program's form); a form lists its revisions, in order, in
    answers[form_key]._revs. From that list the form builds the Proposal
    Summary, prompt 1 ("Change N) …" sections) and "Other, describe:". */
-const REV_FORMS=new Set(['ohsu_cat2','ohsu_cat3']);
+const REV_FORMS=new Set(['ohsu_cat2','ohsu_cat3','ohsu_cat2_dual']);
+// Forms combined into one per program packet. The dual degree/certificate
+// form is a different OHSU form, so it always prints on its own.
+const MERGE_FORMS=new Set(['ohsu_cat2','ohsu_cat3']);
 const revSupported=d=>!!d&&REV_FORMS.has(d.form_key);
 function revGet(id){return crRevEdit[id]||REVS[id]||null;}
 function revIdsOf(w){return (w&&Array.isArray(w._revs)?w._revs:[]).filter(id=>revGet(id));}
@@ -2529,7 +2657,7 @@ function revList(w){return revIdsOf(w).map(revGet);}
 function revItems(rv){return (rv.item_ids||[]).map(id=>ITEM_BY_ID[id]).filter(Boolean);}
 // Where the revisions' write-ups go: Category II asks for them in prompt 1;
 // Category III asks for them in the Proposal Summary (its prompt 1 is the rationale).
-const revIntoSummary=d=>!!d&&d.form_key==='ohsu_cat3';
+const revIntoSummary=d=>!!d&&(d.form_key==='ohsu_cat3'||d.form_key==='ohsu_cat2_dual');
 function revTargetKey(d){if(!revSupported(d))return null;if(revIntoSummary(d))return 'summary';const q=q1Field(d);return q?q.key:null;}
 const revAfterKey=d=>revIntoSummary(d)?'_sum_after':'_q1_after';
 const revHeads=revs=>revs.map((rv,i)=>`Change ${i+1}) ${rv.title||'(untitled)'}`).join('\n');
@@ -2593,7 +2721,7 @@ function revCardHTML(rv,i,n,r){
   </div>`;
 }
 function revEditorHTML(d,r,w){
-  const cat=d.form_key==='ohsu_cat2'?'II':'III';
+  const cat=d.form_key==='ohsu_cat2'?'II':d.form_key==='ohsu_cat2_dual'?'II (New Dual Degree/Certificate)':'III';
   if(!REV_READY)return `<div class="ccr-sec"><h4>Revisions in this proposal</h4><div class="sb"><div class="ccr-note" style="padding:8px 0">Numbered revisions need a database update. Run <b>cc_005_revisions.sql</b> in the Supabase SQL Editor, then reload.</div></div></div>`;
   const revs=revList(w),ids=revIdsOf(w);
   let h=`<div class="ccr-sec"><h4>Revisions in this proposal</h4><div class="sb">
@@ -2636,7 +2764,7 @@ function fieldHTML(f,r,w){
   const id='cf-'+f.key;
   const dis=crReadOnly?' disabled':'';
   const num=showNum(f)?`<span class="ccr-num">${esc(f.num)}</span>`:'';
-  const lab=`<label for="${esc(id)}">${num}<span>${esc(f.label)}</span></label>`;
+  const lab=`<label for="${esc(id)}">${num}<span>${esc(sbsDegreeLabel(f,r)||f.label)}</span></label>`;
   const v=w[f.key];
   let ctl='',meta=[];
   switch(f.type){
@@ -2684,6 +2812,8 @@ function fieldHTML(f,r,w){
       ctl=`<div class="ccr-note">${esc(f.text||'')}</div>`;break;
     case 'sbs':
       ctl=sbsHTML(f,Array.isArray(v)?v:[],dis,w[sbsTotKey(f.key)]);break;
+    case 'finp':
+      ctl=finHTML(f,v,r,dis);break;
     default:
       ctl=`<input id="${esc(id)}" data-k="${esc(f.key)}" value="${esc(v??'')}"${dis}>`;
   }
@@ -2718,6 +2848,98 @@ const sbsTotKey=k=>k+'__tot';
 function sbsTotalsOv(rows,ov){
   const c=sbsTotals(rows),o=ov||{};
   return {o:isBlank(o.o)?c.o:String(o.o).trim(),p:isBlank(o.p)?c.p:String(o.p).trim(),calc:c};
+}
+/* ── Side-by-side: second degree (dual degree/certificate) ──
+   OHSU's Side-by-side template has a sheet per degree type, and the dual
+   degree form wants a Program of Study for each degree. Every ohsu_sbs
+   definition (all versions, so CCRs already started keep working) gets a
+   second table that only shows on a dual degree/certificate change. */
+function sbsAddDegree2(d){
+  if(!d||d.form_key!=='ohsu_sbs'||!d.definition)return;
+  let has=false;eachField(d,f=>{if(f.key==='sbs2')has=true;});
+  if(has)return;
+  d.definition.sections=(d.definition.sections||[]).concat([{title:'Second degree (dual degree/certificate)',show_if:{special:[SP_DUAL]},
+    fields:[{key:'sbs2',num:'x',type:'sbs',seed:'partner.sbs',label:'Curriculum side-by-side for the second degree'}]}]);
+}
+// Table heading for a side-by-side field: on a dual degree/certificate, name the degree.
+function sbsDegreeLabel(f,r){
+  if(!isDual(r)||f.type!=='sbs')return null;
+  if(f.key==='sbs2'){const t=partnerOf(r);return 'Degree 2: '+(t?t.title:'second program');}
+  return 'Degree 1: '+(ccrCtx(r,'program.title')||itemProgramLabel(r));
+}
+
+/* ── Financial Prospectus grid (OHSU, dual degree/certificate) ──
+   Laid out like OHSU's Excel template: five fiscal-year columns, revenue
+   lines, expense lines (three named + up to five of your own, the template's
+   blank rows), totals, net income, net income ratio (Total Revenue ÷ Total
+   Expense, as the template calculates it) and FTE. Stored as
+   answers.ohsu_fin_prospectus.fin = {fy:[5], v:{row:[5]}, n:{row:note},
+   x:[{label, v:[5], n}]}. Values are kept as typed; totals parse them. */
+const FIN_REV=[['tuition_res','Tuition (Resident)'],['tuition_nonres','Tuition (Non-Resident)'],['indirect','Indirect Cost'],
+  ['gifts','Gifts'],['sales','Sales/Service/Other'],['patient','Net Patient Revenue (If relevant)']];
+const FIN_EXP=[['fac_sal','Faculty Salary & Benefits'],['supplies','Service/Supplies'],['staff_sal','Staff Salary & Benefits']];
+const FIN_FTE=[['fte_fac','Faculty FTE'],['fte_staff','Staff FTE']];
+const FIN_XMAX=5;   // the template's blank expense rows (20–24)
+const FIN_KEY='ohsu_fin_prospectus';
+function finNum(x){const t=String(x??'').replace(/[$,\s]/g,'').replace(/^\((.*)\)$/,'-$1');const n=Number(t);return t!==''&&isFinite(n)?n:0;}
+function finDefaultFy(r){const y=Number(seasonYears(r.season_id)[1]);return [0,1,2,3,4].map(i=>'FY'+String((y+i)%100).padStart(2,'0'));}
+function finNorm(v,r){
+  const o=v&&typeof v==='object'&&!Array.isArray(v)?v:{};
+  const five=a=>[0,1,2,3,4].map(i=>Array.isArray(a)&&a[i]!=null?String(a[i]):'');
+  const fy=Array.isArray(o.fy)&&o.fy.length?five(o.fy):finDefaultFy(r);
+  const vv={};[...FIN_REV,...FIN_EXP,...FIN_FTE].forEach(([k])=>{vv[k]=five(o.v&&o.v[k]);});
+  const x=(Array.isArray(o.x)?o.x:[]).slice(0,FIN_XMAX).map(e=>({label:String((e&&e.label)||''),v:five(e&&e.v),n:String((e&&e.n)||'')}));
+  return {fy,v:vv,n:Object.assign({},o.n||{}),x};
+}
+function finHasData(v){
+  if(!v||typeof v!=='object')return false;
+  const any=a=>(a||[]).some(z=>String(z??'').trim()!=='');
+  return Object.values(v.v||{}).some(any)||(v.x||[]).some(e=>any(e.v)||!isBlank(e.label));
+}
+function finCalc(F){
+  const col=i=>{
+    const rev=FIN_REV.reduce((s,[k])=>s+finNum(F.v[k][i]),0);
+    const exp=FIN_EXP.reduce((s,[k])=>s+finNum(F.v[k][i]),0)+F.x.reduce((s,e)=>s+finNum(e.v[i]),0);
+    const fte=FIN_FTE.reduce((s,[k])=>s+finNum(F.v[k][i]),0);
+    return {rev,exp,net:rev-exp,ratio:exp?rev/exp:null,fte};
+  };
+  return [0,1,2,3,4].map(col);
+}
+const finMoney=n=>(n<0?'-':'')+'$'+Math.round(Math.abs(n)).toLocaleString('en-US');
+const finPct=n=>n==null?'—':Math.round(n*100)+'%';
+const finFte=n=>(Math.round(n*100)/100).toString();
+function finHTML(f,v,r,dis){
+  const F=finNorm(v,r),C=finCalc(F),k=esc(f.key);
+  const inp=(path,i,val,cls,lab)=>`<input class="${cls}" data-fink="${k}" data-fin="${path}"${i!=null?` data-i="${i}"`:''} value="${esc(val)}" aria-label="${esc(lab)}"${dis}>`;
+  const row=(key,label,custom,ix)=>{
+    const vals=custom?F.x[ix].v:F.v[key],note=custom?F.x[ix].n:(F.n[key]||'');
+    const base=custom?'x.'+ix:'v.'+key;
+    const lb=custom?`<td class="lb">${inp('x.'+ix+'.label',null,F.x[ix].label,'fl','Expense line '+(ix+1)+' name')}</td>`:`<td class="lb">${esc(label)}</td>`;
+    return `<tr>${lb}${vals.map((x,i)=>`<td>${inp(base,i,x,'fv',(custom?(F.x[ix].label||'Expense line '+(ix+1)):label)+', '+F.fy[i])}</td>`).join('')}
+      <td>${inp(custom?'x.'+ix+'.n':'n.'+key,null,note,'fn',(custom?'Expense line '+(ix+1):label)+' notes')}</td>
+      <td class="acts-c">${custom&&!dis?`<button type="button" class="rrm" data-fin-rm="${ix}" data-fink="${k}" aria-label="Delete expense line ${ix+1}" title="Delete line">✕</button>`:''}</td></tr>`;
+  };
+  const tot=(lab,fn,kind)=>`<tr class="tot"><td>${esc(lab)}</td>${C.map((c,i)=>{const n=fn(c);return `<td class="cv${typeof n==='number'&&n<0?' neg':''}" data-fin-c="${kind}" data-i="${i}">${kind==='ratio'?finPct(n):kind==='fte'?finFte(n):finMoney(n)}</td>`;}).join('')}<td colspan="2"></td></tr>`;
+  const sec=t=>`<tr class="sec"><td>${esc(t)}</td>${F.fy.map(y=>`<td style="text-align:center">${esc(y)}</td>`).join('')}<td>Notes (if needed)</td><td></td></tr>`;
+  return `<div class="ccr-sbs-wrap"><table class="ccr-fin"><thead><tr><th>Year</th>${F.fy.map((y,i)=>`<th>${i+1}<br>${inp('fy',i,y,'fy','Year '+(i+1)+' fiscal year label')}</th>`).join('')}<th>Notes (if needed)</th><th><span class="sr-only">Row actions</span></th></tr></thead>
+    <tbody>${sec('Revenue type')}${FIN_REV.map(([key,l])=>row(key,l)).join('')}
+    ${tot('Total Revenue',c=>c.rev,'rev')}
+    ${sec('Expense type')}${FIN_EXP.map(([key,l])=>row(key,l)).join('')}${F.x.map((_,i)=>row(null,null,true,i)).join('')}
+    ${!dis&&F.x.length<FIN_XMAX?`<tr><td colspan="8"><button type="button" class="btn btn-s" data-fin-add="${k}">+ Add expense line</button></td></tr>`:''}
+    ${tot('Total Expense',c=>c.exp,'exp')}${tot('Net Income',c=>c.net,'net')}${tot('Net Income ratio (%)',c=>c.ratio,'ratio')}
+    ${sec('FTE')}${FIN_FTE.map(([key,l])=>row(key,l)).join('')}${tot('Total FTE',c=>c.fte,'fte')}
+    </tbody></table></div>`;
+}
+// Totals in place while typing (a re-render would steal focus).
+function finRefresh(tb,v,r){
+  if(!tb)return;
+  const C=finCalc(finNorm(v,r));
+  tb.querySelectorAll('[data-fin-c]').forEach(td=>{
+    const c=C[Number(td.dataset.i)],kd=td.dataset.finC;if(!c)return;
+    const n=kd==='rev'?c.rev:kd==='exp'?c.exp:kd==='net'?c.net:kd==='ratio'?c.ratio:c.fte;
+    td.textContent=kd==='ratio'?finPct(n):kd==='fte'?finFte(n):finMoney(n);
+    td.classList.toggle('neg',typeof n==='number'&&n<0&&kd!=='ratio');
+  });
 }
 function sbsTotCell(k,side,calc,ov,dis){
   const v=isBlank(ov)?'':String(ov),on=v!=='';
@@ -2844,6 +3066,22 @@ function ccrOnInput(e){
     sbsRefreshCalc(el.closest('table'),rows);
     return;
   }
+  if(el.dataset.fink){
+    const fk=el.dataset.fink,r=ITEM_BY_ID[crItemId];
+    const F=w[fk]=finNorm(w[fk],r);
+    const [a,b,c]=el.dataset.fin.split('.'),i=el.dataset.i!=null?Number(el.dataset.i):null;
+    let tgt,key;
+    if(a==='fy'){tgt=F.fy;key=i;}
+    else if(a==='v'){tgt=F.v[b];key=i;}
+    else if(a==='n'){tgt=F.n;key=b;}
+    else if(a==='x'){const e=F.x[Number(b)];if(!e)return;if(c==='label'){tgt=e;key='label';}else if(c==='n'){tgt=e;key='n';}else{tgt=e.v;key=i;}}
+    if(!tgt||key==null||tgt[key]===el.value)return;
+    tgt[key]=el.value;
+    markDirty();
+    finRefresh(el.closest('table'),F,r);
+    if(a==='fy')el.closest('table').querySelectorAll('tr.sec').forEach(tr=>{const td=tr.children[i+1];if(td)td.textContent=el.value;});
+    return;
+  }
   if(el.dataset.sbstk){
     const tk=sbsTotKey(el.dataset.sbstk),side=el.dataset.side,ov=(w[tk]&&typeof w[tk]==='object')?w[tk]:(w[tk]={});
     const v=el.value.trim();
@@ -2888,6 +3126,10 @@ function ccrOnClick(e){
     if(f&&f.seed){w[k]=seedValue(r,f.seed)||[];markDirty();reRenderBody();}
     return;
   }
+  const fa=e.target.closest('[data-fin-add]');
+  if(fa){const k=fa.dataset.finAdd,F=w[k]=finNorm(w[k],ITEM_BY_ID[crItemId]);if(F.x.length<FIN_XMAX)F.x.push({label:'',v:['','','','',''],n:''});markDirty();reRenderBody();return;}
+  const fr=e.target.closest('[data-fin-rm]');
+  if(fr){const k=fr.dataset.fink,F=w[k]=finNorm(w[k],ITEM_BY_ID[crItemId]);F.x.splice(Number(fr.dataset.finRm),1);markDirty();reRenderBody();return;}
   const add=e.target.closest('[data-sbs-add]');
   if(add){const k=add.dataset.sbsAdd;(w[k]=Array.isArray(w[k])?w[k]:[]).push({os:'Add',oc:'',ocr:'',ot:'',orse:'',ps:'Add',pc:'',pcr:'',pt:'1',prse:''});markDirty();reRenderBody();return;}
   const smv=e.target.closest('[data-sbs-mv]');
@@ -2906,7 +3148,8 @@ function ccrOnClick(e){
   const rs=e.target.closest('[data-sbs-reset]');
   if(rs){
     const k=rs.dataset.sbsReset,r=ITEM_BY_ID[crItemId];
-    const go=()=>{w[k]=ccrCtx(r,'program.sbs');markDirty();reRenderBody();};
+    let sf=null;eachField(crForms[crTab],g=>{if(g.key===k)sf=g;});
+    const go=()=>{w[k]=ccrCtx(r,(sf&&sf.seed)||'program.sbs');markDirty();reRenderBody();};
     if(Array.isArray(w[k])&&w[k].length)showCfm('Start over from the catalog?','This replaces every row in the side-by-side with the program’s courses as they are on file now.',go);
     else go();
   }
@@ -3020,6 +3263,8 @@ function packetsFor(sid){
     else if(r.program_id!=null&&PROGRAMS[r.program_id]){key='prog:'+r.program_id;label=progTitle(PROGRAMS[r.program_id]);}
     else{key='prog:none';label='Other / no program';}
     add(key,label,r);
+    const pt=r.target_kind==='program'?partnerOf(r):null;
+    if(pt&&pt.id!=null)add('prog:'+pt.id,progTitle(pt.prog),r);
     if(r.target_kind==='program'){
       // Linked courses come along, with their slash and cross-list partners.
       // (Changes covered by its Category II/III revisions count as linked.)
@@ -3090,7 +3335,7 @@ function pkMergePlan(pk){
   const c=[];
   pk.items.forEach(r=>{
     const saved=CCR[r.id];if(!saved)return;
-    formsForItem(r).forEach(d=>{if(REV_FORMS.has(d.form_key))c.push({r,d,w:(saved.answers||{})[d.form_key]||{}});});
+    formsForItem(r).forEach(d=>{if(MERGE_FORMS.has(d.form_key))c.push({r,d,w:(saved.answers||{})[d.form_key]||{}});});
   });
   if(c.length<2)return null;
   // The host must be one of this program's own changes. A packet also holds
@@ -3246,7 +3491,8 @@ function relatedCourseItems(r){
   const m=new Map();
   childrenOf(r.id).filter(x=>x.target_kind==='course').forEach(x=>m.set(x.id,x));
   if(r.target_kind==='program')formRevItems(r).filter(x=>x.target_kind==='course').forEach(x=>m.set(x.id,x));
-  if(r.program_id!=null)ITEMS.filter(x=>x.season_id===r.season_id&&x.target_kind==='course'&&x.id!==r.id&&
+  // A dual degree/certificate takes only the course changes linked or in its revisions.
+  if(r.program_id!=null&&!isDual(r))ITEMS.filter(x=>x.season_id===r.season_id&&x.target_kind==='course'&&x.id!==r.id&&
     String(x.program_id)===String(r.program_id)).forEach(x=>m.set(x.id,x));
   return [...m.values()].filter(x=>x.approval_state!=='pending_delete'&&x.institutions!=='PSU').sort((a,b)=>(a.seq??0)-(b.seq??0));
 }
@@ -3319,13 +3565,13 @@ function odFootBlock(d){
   return {t:'foot',left:'OHSU form updated: '+((d.definition&&d.definition.ohsu_form_date)||'April 2025'),
     right:'CCR form: '+(d.definition.short||d.title)+' v'+d.version};
 }
-function odAuthBlocks(r,what){
+function odAuthBlocks(r,what,labels){
   const signed=stageDoneDate(r,'ohsu_forms_signed');
   return [
     {t:'h2',text:'Authorization'},
     {t:'p',text:`By signing this form, you confirm your request to ${what}.`},
     {t:'p',text:'All requests must include the signature of the program director and the applicable associate dean.'},
-    {t:'sig',signed:signed!=null,date:signed?fmtLong(signed):''},
+    {t:'sig',signed:signed!=null,date:signed?fmtLong(signed):'',labels:labels||null},
     {t:'fn',text:'*If necessary. Consult the Office of the Provost for guidance on whether your proposal will require regional accreditation approval.'},
     {t:'fn',text:'**Following the Associate Dean’s signature, the Office of the Dean will submit the form as verification of school-level approval to the Office of the Provost-Academic Affairs (ModifyCurriculum@ohsu.edu) to initiate the university-level administrative review process.'}
   ];
@@ -3553,7 +3799,7 @@ function odProgramModel(d,r,w,mg){
 function odNewCourseModel(d,r,w){
   const K=odKit(d,r,w),B=[];
   const parents=parentsOf(r.id).filter(p=>p.target_kind==='program'&&p.ohsu_category);
-  const withTxt=parents.length?' Submitted with '+parents.map(p=>'#'+seqLabel(p.seq)+' '+p.title+' (Category '+(p.ohsu_category===2?'II':p.ohsu_category===3?'III':p.ohsu_category)+')').join('; ')+'.':'';
+  const withTxt=parents.length?' Submitted with '+parents.map(p=>'#'+seqLabel(p.seq)+' '+p.title+' (Category '+(p.ohsu_category===2?'II':p.ohsu_category===3?'III':p.ohsu_category)+(isDual(p)?', New Dual Degree/Certificate':'')+')').join('; ')+'.':'';
   B.push({t:'head',title:'Curricular Modification: New Course Form',intro:'Submit this form with the applicable Category II or Category III proposal.'+withTxt});
   const yn=['Yes','No'];
   B.push({t:'h',text:'Submission Information'},odLine('Date of Submission to the Office of the Provost:',K.date('f1')));
@@ -3620,15 +3866,107 @@ function odNewCourseModel(d,r,w){
 /* ── Curriculum Side-by-side (supplemental to Category II / III) ── */
 function odSbsModel(d,r,w){
   const K=odKit(d,r,w);
-  K.used.add('sbs');
-  const rows=(Array.isArray(w.sbs)?w.sbs:[]).map(sbsNorm);
-  const cat=r.ohsu_category===2?'Category II':r.ohsu_category===3?'Category III':'Category II/III';
+  K.used.add('sbs');K.used.add('sbs2');
+  const tbl=k=>{const rows=(Array.isArray(w[k])?w[k]:[]).map(sbsNorm);return {t:'sbs',rows,tot:sbsTotalsOv(rows,w[sbsTotKey(k)])};};
   const prog=ccrCtx(r,'program.title')||itemProgramLabel(r);
+  if(isDual(r)){
+    const pt=partnerOf(r);
+    const B=[{t:'head',title:'Curriculum Side-by-side',sub:prog+(pt?' + '+pt.title:''),
+        intro:'Supplemental material for the Category II (New Dual Degree/Certificate) proposal: the Program of Study for each degree/certificate.'},
+      {t:'h',text:sbsDegreeLabel({key:'sbs',type:'sbs'},r)},tbl('sbs'),
+      {t:'h',text:sbsDegreeLabel({key:'sbs2',type:'sbs'},r)},tbl('sbs2'),...K.extras(),odFootBlock(d)];
+    return {blocks:B,landscape:true,file:odFileName(['OHSU','Side-by-side','Dual',ccrCtx(r,'program.name')||prog,pt?pt.name:'',seasonLabel(r.season_id)])};
+  }
+  const cat=r.ohsu_category===2?'Category II':r.ohsu_category===3?'Category III':'Category II/III';
   const B=[{t:'head',title:'Curriculum Side-by-side',sub:prog,intro:`Supplemental material for the ${cat} proposal.`},
-    {t:'sbs',rows,tot:sbsTotalsOv(rows,w[sbsTotKey('sbs')])},...K.extras(),odFootBlock(d)];
+    tbl('sbs'),...K.extras(),odFootBlock(d)];
   return {blocks:B,landscape:true,file:odFileName(['OHSU','Side-by-side',ccrCtx(r,'program.name')||prog,seasonLabel(r.season_id)])};
 }
-const OD_MODEL={ohsu_cat2:odProgramModel,ohsu_cat3:odProgramModel,ohsu_new_course:odNewCourseModel,ohsu_sbs:odSbsModel};
+
+/* ── Category II: New Dual Degree/Certificate (OHSU form, December 2026) ──
+   Its own layout: Program Description / Accreditation / Outcomes /
+   Integration / If Applicable prompts, each numbered from 1, two Program
+   Director and two Associate Dean lines. Numbered revisions go in the
+   Proposal Summary. It never merges with the program's regular Category
+   II/III form. */
+const DUAL_GRID=CAT2_GRID.map(g=>g.group!=='Miscellaneous'?g:{group:g.group,items:[['prog_dual','Create a dual degree/certificate program'],...g.items]});
+const DUAL_SECTIONS=['Program Description','Accreditation','Outcomes and Quality Assessment','Program Integration and Collaboration','If Applicable'];
+function odDualModel(d,r,w){
+  const K=odKit(d,r,w),B=[];
+  const revs=revList(w);
+  const pt=partnerOf(r);
+  B.push({t:'head',title:'Curricular Modification: Category II',sub:'(New Dual Degree/Certificate)',
+    levels:'Program – School – University – Accreditation*',
+    intro:'Proposing a new Dual Degree/Certificate that combines two existing, independently approved OHSU academic programs.'});
+  B.push({t:'note',text:'NOTE: Prior to submission, schools/programs must consult with the Office of the Provost to confirm a Category II is the applicable review pathway for your proposed dual degree/certificate offering. You are also encouraged to discuss your proposal with the Registrar’s Office during its development stage (contact hyattg@ohsu.edu) to help you understand how best to represent the desired curricular changes and to provide guidance on course numbers, titles, credits, and descriptions.'});
+  B.push({t:'p',text:'Log in or request access to the Program and Curriculum Changes SharePoint site for the deadlines by which proposals need to be submitted to the Office of the Provost for the proposed implementation date.'});
+  if(pt)B.push({t:'note',text:'Combines '+(ccrCtx(r,'program.title')||itemProgramLabel(r))+' and '+pt.title+'.'});
+  B.push({t:'h',text:'Submission Information'},odLine('Date of Submission to the Office of the Provost:',K.date('f1')));
+  B.push({t:'h',text:'Program Information'},odLine('School(s)/College:',K.V('f2')),
+    {t:'row',items:[odLine('Degree(s):',K.V('f3')),odLine('Major(s):',K.V('f4'))]},
+    {t:'row',items:[odLine('Contact’s Name:',K.V('f5')),odLine('Contact’s Email:',K.V('f6'))]});
+  B.push({t:'h',text:'Anticipated Start Date'},odLine('Term and Academic Year:',K.V('f7')));
+  K.used.add('whats');
+  const on=new Set([...(r.change_facets||[]),'prog_dual']);
+  const other=revs.length?revNumbered(revs,' '):K.V('f16a');
+  B.push({t:'h',text:'Proposed Revision(s) (Select all that apply)'},
+    {t:'grid',cols:DUAL_GRID.map(g=>({title:g.group+':',items:g.items.map(([k,l])=>({label:l,on:on.has(k),other:k==='prog_other'&&on.has(k)?(other||''):null}))}))});
+  if(revs.length&&!on.has('prog_other'))K.used.add('f16a');
+  // Proposal Summary: the program and each numbered revision.
+  K.used.add('summary');
+  B.push({t:'h',text:'Proposal Summary'},
+    {t:'p',text:'Below, provide a concise summary of the proposed dual degree/certificate program and of each revision included in the proposal.'},
+    revs.length?{t:'qrev',n:'',text:'',intro:w.summary,outro:w._sum_after,revs:revs.map((rv,i)=>({head:`Change ${i+1}) ${rv.title||'(untitled)'}`,body:rv.detail||''}))}
+      :{t:'q',n:'',text:'',val:joinLines(w.summary,w._sum_after)});
+  B.push({t:'h',text:'Proposal'},
+    {t:'p',runs:[{text:'The section is designed to gather essential information for accreditation purposes and to effectively facilitate the development of new dual degree/certificate offerings. Respond to '},{text:'each',u:true},{text:' of the following prompts/questions:'}]});
+  DUAL_SECTIONS.forEach(title=>{
+    const sec=((d.definition&&d.definition.sections)||[]).find(s=>s.title===title);if(!sec)return;
+    B.push({t:'h2',text:title});
+    if(title==='If Applicable')B.push({t:'p',text:'If applicable to your proposal, respond below to each of the following questions. If a question is not applicable, write “Not applicable.”'});
+    let n=0;
+    (sec.fields||[]).forEach(f=>{
+      if(!ANSWER_TYPES.has(f.type))return;
+      n++;
+      B.push({t:'q',n:String(n),text:String(f.label||'').replace(/^\s*\d+[.)]\s*/,''),val:K.V(f.key)});
+    });
+  });
+  // Additional Instructions: where each attachment stands in this CCR.
+  const ans=answersFor(r),sb=ans.ohsu_sbs||{},fin=ans[FIN_KEY]||{};
+  const n1=Array.isArray(sb.sbs)&&sb.sbs.length,n2=Array.isArray(sb.sbs2)&&sb.sbs2.length;
+  const news=relatedCourseItems(r).filter(y=>y.action==='add');
+  const closure=(r.change_facets||[]).includes('prog_closure');
+  const att=K.V('attach');
+  B.push({t:'h',text:'Additional Instructions'},
+    {t:'ol',intro:'Attach the following documents or information as supplemental material:',items:[
+      {text:'Program of Study that identifies curricular requirements and anticipated progression through the requirements for each degree/certificate (consult ModifyCurriculum@ohsu.edu for an example)',
+        status:n1||n2?'drafted in this CCR (Curriculum Side-by-side: '+[n1?'degree 1':'',n2?'degree 2':''].filter(Boolean).join(' and ')+(n1&&n2?'':'; '+(n1?'degree 2':'degree 1')+' not started')+')':'not started'},
+      {text:'Complete the Financial Prospectus (Excel)',status:finHasData(fin.fin)?'drafted in this CCR (Financial Prospectus)':'not started'},
+      {text:'Complete the New Course Form (as needed)',status:news.length?news.map(x=>'#'+seqLabel(x.seq)+' '+targetLabel(x)).join(', '):'no new courses linked'},
+      {text:'Complete Program Suspension or Closure Request Form (as needed)',status:closure?'needed (closure/suspension is checked)':'not needed'}]});
+  if(!isBlank(att))B.push(odLine('Supplemental files:',att));
+  B.push(...odAuthBlocks(r,'modify the academic program',
+    ['Program Director Signature','Program Director Signature','Associate Dean Signature**','Associate Dean Signature (If applicable)']),
+    ...K.extras(),odFootBlock(d));
+  return {blocks:B,file:odFileName(['OHSU','Cat','II','Dual',ccrCtx(r,'program.name')||itemProgramLabel(r),pt?pt.name:'',seasonLabel(r.season_id)])};
+}
+const joinLines=(...a)=>a.filter(x=>!isBlank(x)).join('\n\n');
+
+/* ── Financial Prospectus (OHSU Excel template, dual degree/certificate) ── */
+function odFinModel(d,r,w){
+  const K=odKit(d,r,w);
+  K.used.add('fin');
+  const F=finNorm(w.fin,r);
+  const B=[{t:'head',title:'Financial Prospectus',sub:K.V('fp_name')||ccrCtx(r,'dual.prog_name'),
+      intro:'Required supplemental material for the Category II (New Dual Degree/Certificate) proposal (prompt 10).'},
+    odLine('Program Name:',K.V('fp_name')),odLine('School(s) or College:',K.V('fp_school')),odLine('Date of Submission:',K.date('fp_date')),
+    {t:'fin',F,C:finCalc(F),has:finHasData(w.fin)},...K.extras(),odFootBlock(d)];
+  return {blocks:B,landscape:true,xlsx:true,F,
+    head:{name:K.raw('fp_name')||'',school:K.raw('fp_school')||'',date:K.raw('fp_date')||''},
+    file:odFileName(['OHSU','Financial_Prospectus',ccrCtx(r,'program.name')||itemProgramLabel(r),(partnerOf(r)||{}).name,seasonLabel(r.season_id)]).replace(/\.docx$/,'.xlsx')};
+}
+const OD_MODEL={ohsu_cat2:odProgramModel,ohsu_cat3:odProgramModel,ohsu_new_course:odNewCourseModel,ohsu_sbs:odSbsModel,
+  ohsu_cat2_dual:odDualModel,[FIN_KEY]:odFinModel};
 
 /* ── Model → page ── */
 function odTextHTML(v){
@@ -3640,7 +3978,7 @@ function odToHTML(m,dl){
   const V=v=>isBlank(v)?blank:odTextHTML(v);
   const line=b=>`<div class="od-line${b.sub?' od-sub-line':''}"><span class="od-lab">${esc(b.lab)}</span><span class="od-val">${V(b.val)}</span></div>`;
   const out=m.blocks.map(b=>{switch(b.t){
-    case 'head':return `<div class="od-top">${dl?`<button type="button" class="btn btn-s no-print od-dl" data-docx="${esc(dl)}" title="Download this form as a Word document">⬇ Word</button>`:''}
+    case 'head':return `<div class="od-top">${dl?`<button type="button" class="btn btn-s no-print od-dl" data-docx="${esc(dl)}" title="Download this form as ${m.xlsx?'an Excel workbook':'a Word document'}">⬇ ${m.xlsx?'Excel':'Word'}</button>`:''}
       <div class="od-kicker">OHSU form · drafted in ConvergeSPH</div><div class="od-title">${esc(b.title)}</div>
       ${b.sub?`<div class="od-sub">${esc(b.sub)}</div>`:''}${b.levels?`<div class="od-levels">Levels of Review: ${esc(b.levels)}</div>`:''}</div>
       ${b.intro?`<div class="od-intro">${esc(b.intro)}</div>`:''}`;
@@ -3664,7 +4002,7 @@ function odToHTML(m,dl){
     case 'sig':{
       const sv=b.signed?'Signed (Adobe e-sign)':'';
       const cell=(t,l)=>`<div class="sc"><span class="sv">${esc(t)}</span><span class="ln">${esc(l)}</span></div>`;
-      return `<div class="od-sig">${cell(sv,'Program Director Signature')}${cell(b.date,'Date')}${cell(sv,'Associate Dean Signature**')}${cell(b.date,'Date')}</div>`;
+      return `<div class="od-sig">${(b.labels||['Program Director Signature','Associate Dean Signature**']).map(l=>cell(sv,l)+cell(b.date,'Date')).join('')}</div>`;
     }
     case 'sbs':{
       if(!b.rows.length)return `<div class="od-a" style="margin-left:0">${blank}</div>`;
@@ -3674,6 +4012,19 @@ function odToHTML(m,dl){
         <tr>${hdr.map(x=>`<th>${x}</th>`).join('')}${hdr.map((x,i)=>`<th${i===0?' class="dv"':''}>${x}</th>`).join('')}</tr></thead>
         <tbody>${b.rows.map(row=>`<tr>${SBS_OUT_COLS.map(c=>`<td${c==='pc'?' class="dv"':''}>${esc(row[c]??'')}</td>`).join('')}</tr>`).join('')}</tbody>
         <tfoot><tr><td colspan="2">Total credits</td><td>${b.tot.o}</td><td colspan="2"></td><td class="dv">Total credits</td><td>${b.tot.p}</td><td colspan="2"></td></tr></tfoot></table>`;
+    }
+    case 'fin':{
+      const {F,C}=b;
+      const cell=v=>`<td class="n">${isBlank(v)?'':esc(finMoney(finNum(v)))}</td>`;
+      const row=(l,vals,note)=>`<tr><td>${esc(l)}</td>${vals.map(cell).join('')}<td>${esc(note||'')}</td></tr>`;
+      const tot=(l,fn)=>`<tr class="tot"><td>${esc(l)}</td>${C.map(c=>`<td class="n">${fn(c)}</td>`).join('')}<td></td></tr>`;
+      const sec=l=>`<tr class="sec"><td>${esc(l)}</td>${F.fy.map(y=>`<td class="n">${esc(y)}</td>`).join('')}<td>Notes (If Needed)</td></tr>`;
+      return `${b.has?'':`<div class="od-a" style="margin-left:0">${blank}</div>`}<table class="od-fin"><tbody>
+        ${sec('Revenue Type')}${FIN_REV.map(([k,l])=>row(l,F.v[k],F.n[k])).join('')}${tot('Total Revenue',c=>finMoney(c.rev))}
+        ${sec('Expense Type')}${FIN_EXP.map(([k,l])=>row(l,F.v[k],F.n[k])).join('')}${F.x.map(e=>row(e.label||'Other expense',e.v,e.n)).join('')}
+        ${tot('Total Expense',c=>finMoney(c.exp))}${tot('Net Income',c=>finMoney(c.net))}${tot('Net Income ratio (%)',c=>finPct(c.ratio))}
+        ${FIN_FTE.map(([k,l])=>`<tr><td>${esc(l)}</td>${F.v[k].map(v=>`<td class="n">${esc(v)}</td>`).join('')}<td>${esc(F.n[k]||'')}</td></tr>`).join('')}${tot('Total FTE',c=>finFte(c.fte))}
+      </tbody></table>`;
     }
     case 'extras':return `<div class="od-extra"><div class="od-h2">Other answers on this CCR</div>${b.rows.map(x=>
       `<div class="pk-qa"><span class="n">${esc(x.num)}</span><span class="q">${esc(x.label)}</span><span class="a">${odTextHTML(x.val)}</span></div>`).join('')}</div>`;
@@ -3814,7 +4165,7 @@ function odToDocx(D,m){
           children:[new Paragraph({children:[new TextRun({text:v||' ',color:'2E7D32',bold:true,size:20})],spacing:{before:360,after:0},
                       border:{bottom:top}}),
                     new Paragraph({children:[new TextRun({text:l,size:20})],spacing:{after:120}})]}))})]});
-      kids.push(pair('Program Director Signature'),pair('Associate Dean Signature**'));
+      kids.push(...(b.labels||['Program Director Signature','Associate Dean Signature**']).map(pair));
       break;
     }
     case 'sbs':{
@@ -3846,6 +4197,25 @@ function odToDocx(D,m){
         borders:{top:bd,bottom:bd,left:bd,right:bd,insideHorizontal:bd,insideVertical:bd},rows}));
       break;
     }
+    case 'fin':{
+      const {F,C}=b,bd={style:BorderStyle.SINGLE,size:4,color:'808080'};
+      const unit=[3,1,1,1,1,1,2.2],tu=unit.reduce((a,x)=>a+x,0);
+      const cws=unit.map(x=>Math.floor(W*x/tu));cws[cws.length-1]+=W-cws.reduce((a,x)=>a+x,0);
+      const cell=(t,ci,o)=>new TableCell({width:{size:cws[ci],type:WidthType.DXA},margins:{top:40,bottom:40,left:80,right:80},
+        shading:o&&o.fill?{type:ShadingType.CLEAR,color:'auto',fill:o.fill}:undefined,
+        children:[new Paragraph({alignment:o&&o.right?AlignmentType.RIGHT:undefined,children:[new TextRun({text:String(t??''),size:18,bold:!!(o&&o.bold)})]})]});
+      const money=v=>isBlank(v)?'':finMoney(finNum(v));
+      const row=(l,vals,note,fmt)=>new TableRow({children:[cell(l,0),...vals.map((v,i)=>cell((fmt||money)(v),i+1,{right:true})),cell(note||'',6)]});
+      const tot=(l,fn)=>new TableRow({children:[cell(l,0,{bold:true,fill:'F2F2F2'}),...C.map((c,i)=>cell(fn(c),i+1,{bold:true,right:true,fill:'F2F2F2'})),cell('',6,{fill:'F2F2F2'})]});
+      const sec=l=>new TableRow({tableHeader:false,children:[cell(l,0,{bold:true,fill:'D9E2F3'}),...F.fy.map((y,i)=>cell(y,i+1,{bold:true,right:true,fill:'D9E2F3'})),cell('Notes (If Needed)',6,{bold:true,fill:'D9E2F3'})]});
+      kids.push(new Table({width:{size:W,type:WidthType.DXA},columnWidths:cws,layout:TableLayoutType.FIXED,
+        borders:{top:bd,bottom:bd,left:bd,right:bd,insideHorizontal:bd,insideVertical:bd},rows:[
+          sec('Revenue Type'),...FIN_REV.map(([k,l])=>row(l,F.v[k],F.n[k])),tot('Total Revenue',c=>finMoney(c.rev)),
+          sec('Expense Type'),...FIN_EXP.map(([k,l])=>row(l,F.v[k],F.n[k])),...F.x.map(e=>row(e.label||'Other expense',e.v,e.n)),
+          tot('Total Expense',c=>finMoney(c.exp)),tot('Net Income',c=>finMoney(c.net)),tot('Net Income ratio (%)',c=>finPct(c.ratio)),
+          ...FIN_FTE.map(([k,l])=>row(l,F.v[k],F.n[k],v=>String(v??''))),tot('Total FTE',c=>finFte(c.fte))]}));
+      break;
+    }
     case 'extras':
       kids.push(P([new TextRun({text:'Other answers on this CCR',bold:true,size:22})],{spacing:{before:240,after:80},keepNext:true}));
       b.rows.forEach(x=>{
@@ -3870,6 +4240,7 @@ function odToDocx(D,m){
 }
 async function downloadOhsuDocx(r,d,w,mg){
   const mk=OD_MODEL[d.form_key];if(!mk)return;
+  if(d.form_key===FIN_KEY)return downloadFinXlsx(r,d,w||{});
   setSS('Building Word file…');
   try{
     const D=await loadDocx();
@@ -3880,6 +4251,85 @@ async function downloadOhsuDocx(r,d,w,mg){
     document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),4000);
     setSS('● Word file downloaded');
+  }catch(e){setSS('⚠ '+(e.message||e));}
+}
+
+/* ── Financial Prospectus → Excel ──
+   Rebuilds OHSU's "Financial Prospectus" sheet cell for cell (B1:H33), with
+   the template's own formulas for the totals, net income, ratio and FTE, so
+   the file can be finished or checked in Excel and submitted as is. ExcelJS
+   loads from the CDN the first time. */
+const EXCELJS_URL='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+let exceljsLoading=null;
+function loadExcelJS(){
+  if(window.ExcelJS&&window.ExcelJS.Workbook)return Promise.resolve(window.ExcelJS);
+  if(!exceljsLoading)exceljsLoading=new Promise((res,rej)=>{
+    const s=document.createElement('script');s.src=EXCELJS_URL;
+    s.onload=()=>window.ExcelJS&&window.ExcelJS.Workbook?res(window.ExcelJS):rej(new Error('Excel library did not load'));
+    s.onerror=()=>{exceljsLoading=null;rej(new Error('Could not load the Excel library (check your connection)'));};
+    document.head.appendChild(s);
+  });
+  return exceljsLoading;
+}
+function finWorkbook(X,m){
+  const F=m.F,C=finCalc(F);
+  const wb=new X.Workbook();wb.creator='ConvergeSPH';
+  const ws=wb.addWorksheet('Financial Prospectus',{pageSetup:{orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+  ws.columns=[{width:3},{width:34},{width:15},{width:15},{width:15},{width:15},{width:15},{width:40}];
+  const COLS=['C','D','E','F','G'],MONEY='"$"#,##0;[Red]-"$"#,##0',bold={bold:true};
+  const fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFD9E2F3'}};
+  const thin={style:'thin',color:{argb:'FF808080'}},box={top:thin,left:thin,bottom:thin,right:thin};
+  const num=v=>isBlank(v)?0:finNum(v);
+  ws.getCell('B1').value='Program Name';ws.getCell('C1').value=m.head.name||'';
+  ws.getCell('B2').value='School(s) or College';ws.getCell('C2').value=m.head.school||'';
+  ws.getCell('B3').value='Date of Submission';
+  if(/^\d{4}-\d{2}-\d{2}$/.test(m.head.date||'')){const c=ws.getCell('C3');c.value=parseISO(m.head.date);c.numFmt='mmm d, yyyy';}
+  else ws.getCell('C3').value=m.head.date||'';
+  ['B1','B2','B3'].forEach(a=>{ws.getCell(a).font=bold;});
+  COLS.forEach((c,i)=>{const x=ws.getCell(c+'4');x.value=i+1;x.alignment={horizontal:'center'};});
+  const head=(r,label,fyCells)=>{
+    ws.getCell('B'+r).value=label;
+    COLS.forEach((c,i)=>{ws.getCell(c+r).value=fyCells?{formula:c+'5',result:F.fy[i]}:F.fy[i];});
+    ws.getCell('H'+r).value='Notes (If Needed)';
+    ['B','C','D','E','F','G','H'].forEach(c=>{const x=ws.getCell(c+r);x.font=bold;x.fill=fill;x.border=box;if(c!=='B'&&c!=='H')x.alignment={horizontal:'center'};});
+  };
+  const line=(r,label,vals,note,fmt)=>{
+    ws.getCell('B'+r).value=label;
+    COLS.forEach((c,i)=>{const x=ws.getCell(c+r);x.value=num(vals&&vals[i]);x.numFmt=fmt||MONEY;});
+    ws.getCell('H'+r).value=note||null;
+    ['B','C','D','E','F','G','H'].forEach(c=>{ws.getCell(c+r).border=box;});
+  };
+  const calc=(r,label,f,res,fmt)=>{
+    ws.getCell('B'+r).value=label;ws.getCell('B'+r).font=bold;
+    COLS.forEach((c,i)=>{const x=ws.getCell(c+r);x.value={formula:f(c),result:res(C[i])};x.numFmt=fmt||MONEY;x.font=bold;});
+    ['B','C','D','E','F','G','H'].forEach(c=>{ws.getCell(c+r).border=box;});
+  };
+  head(5,'Revenue Type',false);
+  FIN_REV.forEach(([k,l],i)=>line(6+i,l,F.v[k],F.n[k]));
+  calc(13,'Total Revenue',c=>`SUM(${c}6:${c}11)`,x=>x.rev);
+  head(16,'Expense Type',true);
+  FIN_EXP.forEach(([k,l],i)=>line(17+i,l,F.v[k],F.n[k]));
+  for(let i=0;i<FIN_XMAX;i++){const e=F.x[i];if(e)line(20+i,e.label||'Other expense',e.v,e.n);else ['B','C','D','E','F','G','H'].forEach(c=>{ws.getCell(c+(20+i)).border=box;});}
+  calc(26,'Total Expense',c=>`SUM(${c}17:${c}24)`,x=>x.exp);
+  calc(28,'Net Income',c=>`${c}13-${c}26`,x=>x.net);
+  calc(29,'Net Income ratio (%)',c=>`IF(${c}26=0,"",${c}13/${c}26)`,x=>x.ratio==null?'':x.ratio,'0%');
+  FIN_FTE.forEach(([k,l],i)=>line(31+i,l,F.v[k],F.n[k],'0.00'));
+  calc(33,'Total FTE',c=>`SUM(${c}31:${c}32)`,x=>x.fte,'0.00');
+  ws.views=[{state:'frozen',xSplit:2,ySplit:5}];
+  return wb;
+}
+async function downloadFinXlsx(r,d,w){
+  setSS('Building Excel file…');
+  try{
+    const X=await loadExcelJS();
+    const m=odFinModel(d,r,w);
+    const buf=await finWorkbook(X,m).xlsx.writeBuffer();
+    const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);a.download=m.file;
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    setSS('● Excel file downloaded');
   }catch(e){setSS('⚠ '+(e.message||e));}
 }
 
@@ -4336,6 +4786,8 @@ function wire(){
     readStages();renderStages();
   });
   $('im-prog').addEventListener('change',imSync);
+  $('im-sp').addEventListener('change',imSync);
+  $('im-partner').addEventListener('change',imSync);
   $('im-facets').addEventListener('change',e=>{
     const cb=e.target.closest('input[type=checkbox]');if(!cb)return;
     if(cb.checked)imFacets.add(cb.value);else imFacets.delete(cb.value);
