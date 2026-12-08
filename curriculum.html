@@ -284,14 +284,20 @@ details.ccr-notes div{white-space:pre-wrap;margin-top:4px;padding:6px 9px;border
 .ccr-note{font-size:12.5px;color:var(--dgray);font-style:italic}
 .ccr-empty{font-size:13px;color:var(--dgray);padding:24px 4px;text-align:center;line-height:1.55}
 .ccr-sbs-wrap{overflow:auto}
-table.ccr-sbs{min-width:880px;border:1px solid var(--rowline);border-radius:6px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+#mo-ccr .mc.xl{max-width:min(1380px,96vw)}
+table.ccr-sbs{width:100%;border:1px solid var(--rowline);border-radius:6px}
 table.ccr-sbs th{position:static;font-size:10px;padding:6px 6px;text-transform:none;letter-spacing:0;white-space:normal}
 table.ccr-sbs th.grp{text-align:center;font-size:11px;text-transform:uppercase;letter-spacing:.4px}
 table.ccr-sbs td{padding:3px 4px;font-size:12px;vertical-align:middle}
 table.ccr-sbs td.div,table.ccr-sbs th.div{border-left:2px solid var(--mgray)}
 table.ccr-sbs input,table.ccr-sbs select{font-size:12px;padding:4px 5px;max-width:none}
-table.ccr-sbs input.nm-in{min-width:190px}
-table.ccr-sbs select.st-in{width:78px}
+table.ccr-sbs input.nm-in{width:100%;min-width:150px}
+table.ccr-sbs td.nm{width:30%}
+table.ccr-sbs td.acts-c{white-space:nowrap;width:1%}
+table.ccr-sbs td.acts-c .rrm{margin-left:2px}
+table.ccr-sbs td.acts-c .rrm:disabled{opacity:.35;cursor:default}
+table.ccr-sbs select.st-in{width:86px}
 table.ccr-sbs select.rse-in{width:96px}
 table.ccr-sbs tfoot td{font-weight:700;background:var(--surface-2);font-variant-numeric:tabular-nums}
 .sbs-add{margin-top:8px}
@@ -2132,6 +2138,13 @@ const REL_CR={core_required:'core_credits',program_required:'program_credits',el
 const ANSWER_TYPES=new Set(['text','textarea','select','yesno','number','date','links','sbs','checks']);
 const SBS_ST=['Same','Add','Revise','Delete'],SBS_RSE=['Required','Selective','Elective'];
 const SBS_COLS=['os','oc','ocr','ot','orse','ps','pc','pcr','pt','prse'];
+// One Same/Add/Revise/Delete choice per row covers both sides. Rows keep it in
+// both os and ps so the OHSU-shaped printouts (which show it twice) stay right.
+// Older rows may hold two different values: prefer whichever says more than "Same".
+function sbsSt(r){return [r.ps,r.os].find(x=>x&&x!=='Same')||r.ps||r.os||'';}
+function sbsNorm(r){const st=sbsSt(r);return {...r,os:st,ps:st};}
+const SBS_EDIT_COLS=['oc','ocr','ot','orse','pc','pcr','pt','prse'];
+const SBS_OUT_COLS=['os',...SBS_EDIT_COLS];   // printouts: one status column, then both sides
 const clone=o=>JSON.parse(JSON.stringify(o??{}));
 const isBlank=v=>v==null||(typeof v==='string'&&v.trim()==='')||(Array.isArray(v)&&!v.length);
 
@@ -2690,30 +2703,31 @@ function fieldHTML(f,r,w){
 }
 function sbsTotals(rows){
   const n=x=>{const m=String(x??'').match(/\d+(?:\.\d+)?/);return m?Number(m[0]):0;};
-  const o=rows.filter(r=>!isBlank(r.oc)&&r.os!=='Add').reduce((s,r)=>s+n(r.ocr),0);
-  const p=rows.filter(r=>!isBlank(r.pc)&&r.ps!=='Delete').reduce((s,r)=>s+n(r.pcr),0);
+  const o=rows.filter(r=>!isBlank(r.oc)&&sbsSt(r)!=='Add').reduce((s,r)=>s+n(r.ocr),0);
+  const p=rows.filter(r=>!isBlank(r.pc)&&sbsSt(r)!=='Delete').reduce((s,r)=>s+n(r.pcr),0);
   return {o,p};
 }
 function sbsHTML(f,rows,dis){
-  const k=esc(f.key);
+  const k=esc(f.key),n=rows.length;
+  const sel=(i,c,v,opts,cls,lab)=>`<select class="${cls}" data-sbsk="${k}" data-i="${i}" data-c="${c}" aria-label="${lab}"${dis}><option value=""></option>${opts.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>`;
+  const LAB={oc:'course',ocr:'credits',ot:'times taken',orse:'required, selective or elective',pc:'course',pcr:'credits',pt:'times taken',prse:'required, selective or elective'};
   const cell=(i,c,row)=>{
-    const v=row[c]??'';
-    if(c==='os'||c==='ps'||c==='orse'||c==='prse'){
-      const opts=(c==='os'||c==='ps')?SBS_ST:SBS_RSE;
-      return `<select class="${(c==='os'||c==='ps')?'st-in':'rse-in'}" data-sbsk="${k}" data-i="${i}" data-c="${c}" aria-label="${c}"${dis}><option value=""></option>${opts.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>`;
-    }
+    const v=row[c]??'',lab=`Row ${i+1} ${c[0]==='o'?'original':'proposed'} ${LAB[c]}`;
+    if(c==='orse'||c==='prse')return sel(i,c,v,SBS_RSE,'rse-in',lab);
     const wd=(c==='oc'||c==='pc')?' class="nm-in"':' style="width:56px"';
-    return `<input data-sbsk="${k}" data-i="${i}" data-c="${c}" value="${esc(v)}" aria-label="${c}"${wd}${dis}>`;
+    return `<input data-sbsk="${k}" data-i="${i}" data-c="${c}" value="${esc(v)}" aria-label="${esc(lab)}"${wd}${dis}>`;
   };
+  const tdCls=c=>c==='pc'?' class="div nm"':(c==='oc'?' class="nm"':'');
+  const acts=i=>dis?'':`<button type="button" class="rrm" data-sbs-mv="${i}|-1" data-sbsk="${k}" aria-label="Move row ${i+1} up" title="Move up"${i===0?' disabled':''}>▲</button><button type="button" class="rrm" data-sbs-mv="${i}|1" data-sbsk="${k}" aria-label="Move row ${i+1} down" title="Move down"${i===n-1?' disabled':''}>▼</button><button type="button" class="rrm" data-sbs-rm="${i}" data-sbsk="${k}" aria-label="Delete row ${i+1}" title="Delete row">✕</button>`;
   const t=sbsTotals(rows);
-  const hdr=['Same, Add, Revise, Delete','Course #/Name','# of credits','# of times taken','Required, Selective or Elective'];
+  const hdr=['Course #/Name','# of credits','# of times taken','Required, Selective or Elective'];
   return `<div class="ccr-sbs-wrap"><table class="ccr-sbs"><thead>
-    <tr><th colspan="5" class="grp">Original</th><th colspan="5" class="grp div">Proposed</th><th></th></tr>
-    <tr>${hdr.map(x=>`<th>${x}</th>`).join('')}${hdr.map((x,i)=>`<th${i===0?' class="div"':''}>${x}</th>`).join('')}<th></th></tr></thead>
-    <tbody>${rows.map((row,i)=>`<tr>${SBS_COLS.map(c=>`<td${c==='ps'?' class="div"':''}>${cell(i,c,row)}</td>`).join('')}
-      <td>${dis?'':`<button type="button" class="rrm" data-sbs-rm="${i}" data-sbsk="${k}" aria-label="Remove row">✕</button>`}</td></tr>`).join('')
-      ||`<tr><td colspan="11" class="empty-row">No rows. ${dis?'':'Use “+ Add row”, or “Start from catalog” to copy the program’s courses.'}</td></tr>`}</tbody>
-    <tfoot><tr><td colspan="2">Total credits</td><td data-sbs-tot="o">${t.o}</td><td colspan="2"></td><td class="div" colspan="2">Total credits</td><td data-sbs-tot="p">${t.p}</td><td colspan="3"></td></tr></tfoot>
+    <tr><th rowspan="2">Same, Add, Revise, Delete</th><th colspan="4" class="grp">Original</th><th colspan="4" class="grp div">Proposed</th><th rowspan="2"><span class="sr-only">Row actions</span></th></tr>
+    <tr>${hdr.map(x=>`<th>${x}</th>`).join('')}${hdr.map((x,i)=>`<th${i===0?' class="div"':''}>${x}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((row,i)=>`<tr><td>${sel(i,'os',sbsSt(row),SBS_ST,'st-in',`Row ${i+1} same, add, revise or delete`)}</td>${SBS_EDIT_COLS.map(c=>`<td${tdCls(c)}>${cell(i,c,row)}</td>`).join('')}
+      <td class="acts-c">${acts(i)}</td></tr>`).join('')
+      ||`<tr><td colspan="10" class="empty-row">No rows. ${dis?'':'Use “+ Add row”, or “Start from catalog” to copy the program’s courses.'}</td></tr>`}</tbody>
+    <tfoot><tr><td colspan="2">Total credits</td><td data-sbs-tot="o">${t.o}</td><td colspan="2"></td><td class="div">Total credits</td><td data-sbs-tot="p">${t.p}</td><td colspan="3"></td></tr></tfoot>
   </table></div>${dis?'':`<div class="sbs-add acts"><button type="button" class="btn btn-s" data-sbs-add="${k}">+ Add row</button><button type="button" class="btn btn-s" data-sbs-reset="${k}">Start from catalog</button></div>`}`;
 }
 // Revision cards. Returns true when the event was theirs.
@@ -2806,8 +2820,8 @@ function ccrOnInput(e){
   if(el.dataset.sbsk){
     const rows=Array.isArray(w[el.dataset.sbsk])?w[el.dataset.sbsk]:(w[el.dataset.sbsk]=[]);
     const row=rows[Number(el.dataset.i)];if(!row)return;
-    if(row[el.dataset.c]===el.value)return;
-    row[el.dataset.c]=el.value;
+    if(el.dataset.c==='os'){if(row.os===el.value&&row.ps===el.value)return;row.os=row.ps=el.value;}
+    else{if(row[el.dataset.c]===el.value)return;row[el.dataset.c]=el.value;}
     markDirty();
     // Update the totals in place — re-rendering would steal focus mid-typing.
     const t=sbsTotals(rows),tb=el.closest('table');
@@ -2835,7 +2849,18 @@ function ccrOnClick(e){
     return;
   }
   const add=e.target.closest('[data-sbs-add]');
-  if(add){const k=add.dataset.sbsAdd;(w[k]=Array.isArray(w[k])?w[k]:[]).push({os:'',oc:'',ocr:'',ot:'',orse:'',ps:'Add',pc:'',pcr:'',pt:'1',prse:''});markDirty();reRenderBody();return;}
+  if(add){const k=add.dataset.sbsAdd;(w[k]=Array.isArray(w[k])?w[k]:[]).push({os:'Add',oc:'',ocr:'',ot:'',orse:'',ps:'Add',pc:'',pcr:'',pt:'1',prse:''});markDirty();reRenderBody();return;}
+  const smv=e.target.closest('[data-sbs-mv]');
+  if(smv){
+    const k=smv.dataset.sbsk,rows=w[k],[i,dir]=smv.dataset.sbsMv.split('|').map(Number),j=i+dir;
+    if(!Array.isArray(rows)||j<0||j>=rows.length)return;
+    [rows[i],rows[j]]=[rows[j],rows[i]];
+    markDirty();reRenderBody();
+    // Keep focus on the same arrow so a row can be moved several places by keyboard.
+    const q=d=>$('cr-body').querySelector(`[data-sbs-mv="${j}|${d}"][data-sbsk="${k}"]`);
+    const f=q(dir);(f&&!f.disabled?f:q(-dir))?.focus();
+    return;
+  }
   const rm=e.target.closest('[data-sbs-rm]');
   if(rm){const k=rm.dataset.sbsk;if(Array.isArray(w[k])){w[k].splice(Number(rm.dataset.sbsRm),1);markDirty();reRenderBody();}return;}
   const rs=e.target.closest('[data-sbs-reset]');
@@ -3065,10 +3090,10 @@ function answerHTML(f,r,w){
     .map(s=>/^https?:\/\//i.test(s)?`<a href="${esc(s)}" target="_blank" rel="noopener">${esc(s)}</a>`:esc(s)).join('<br>');
   if(f.type==='sbs'){
     const t=sbsTotals(v);
-    return `<table class="pk-sbs"><thead><tr><th colspan="5">Original</th><th colspan="5">Proposed</th></tr>
-      <tr><th>S/A/R/D</th><th>Course</th><th>Cr</th><th>Times</th><th>R/S/E</th><th>S/A/R/D</th><th>Course</th><th>Cr</th><th>Times</th><th>R/S/E</th></tr></thead>
-      <tbody>${v.map(row=>`<tr>${SBS_COLS.map(c=>`<td>${esc(row[c]??'')}</td>`).join('')}</tr>`).join('')}</tbody>
-      <tfoot><tr><td colspan="2"><b>Total credits</b></td><td><b>${t.o}</b></td><td colspan="4"></td><td><b>${t.p}</b></td><td colspan="2"></td></tr></tfoot></table>`;
+    return `<table class="pk-sbs"><thead><tr><th rowspan="2">S/A/R/D</th><th colspan="4">Original</th><th colspan="4">Proposed</th></tr>
+      <tr><th>Course</th><th>Cr</th><th>Times</th><th>R/S/E</th><th>Course</th><th>Cr</th><th>Times</th><th>R/S/E</th></tr></thead>
+      <tbody>${v.map(sbsNorm).map(row=>`<tr>${SBS_OUT_COLS.map(c=>`<td>${esc(row[c]??'')}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="2"><b>Total credits</b></td><td><b>${t.o}</b></td><td colspan="3"></td><td><b>${t.p}</b></td><td colspan="2"></td></tr></tfoot></table>`;
   }
   return esc(v);
 }
@@ -3556,7 +3581,7 @@ function odNewCourseModel(d,r,w){
 function odSbsModel(d,r,w){
   const K=odKit(d,r,w);
   K.used.add('sbs');
-  const rows=Array.isArray(w.sbs)?w.sbs:[];
+  const rows=(Array.isArray(w.sbs)?w.sbs:[]).map(sbsNorm);
   const cat=r.ohsu_category===2?'Category II':r.ohsu_category===3?'Category III':'Category II/III';
   const prog=ccrCtx(r,'program.title')||itemProgramLabel(r);
   const B=[{t:'head',title:'Curriculum Side-by-side',sub:prog,intro:`Supplemental material for the ${cat} proposal.`},
@@ -3603,12 +3628,12 @@ function odToHTML(m,dl){
     }
     case 'sbs':{
       if(!b.rows.length)return `<div class="od-a" style="margin-left:0">${blank}</div>`;
-      const hdr=['Same, Add, Revise, Delete','Course #/Name','# of credits','# of times taken','Required, Selective or Elective'];
+      const hdr=['Course #/Name','# of credits','# of times taken','Required, Selective or Elective'];
       return `<table class="od-sbs"><thead>
-        <tr><th colspan="5" style="text-align:center">Original</th><th colspan="5" class="dv" style="text-align:center">Proposed</th></tr>
+        <tr><th rowspan="2">Same, Add, Revise, Delete</th><th colspan="4" style="text-align:center">Original</th><th colspan="4" class="dv" style="text-align:center">Proposed</th></tr>
         <tr>${hdr.map(x=>`<th>${x}</th>`).join('')}${hdr.map((x,i)=>`<th${i===0?' class="dv"':''}>${x}</th>`).join('')}</tr></thead>
-        <tbody>${b.rows.map(row=>`<tr>${SBS_COLS.map(c=>`<td${c==='ps'?' class="dv"':''}>${esc(row[c]??'')}</td>`).join('')}</tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="2">Total credits</td><td>${b.tot.o}</td><td colspan="2"></td><td class="dv" colspan="2">Total credits</td><td>${b.tot.p}</td><td colspan="2"></td></tr></tfoot></table>`;
+        <tbody>${b.rows.map(row=>`<tr>${SBS_OUT_COLS.map(c=>`<td${c==='pc'?' class="dv"':''}>${esc(row[c]??'')}</td>`).join('')}</tr>`).join('')}</tbody>
+        <tfoot><tr><td colspan="2">Total credits</td><td>${b.tot.o}</td><td colspan="2"></td><td class="dv">Total credits</td><td>${b.tot.p}</td><td colspan="2"></td></tr></tfoot></table>`;
     }
     case 'extras':return `<div class="od-extra"><div class="od-h2">Other answers on this CCR</div>${b.rows.map(x=>
       `<div class="pk-qa"><span class="n">${esc(x.num)}</span><span class="q">${esc(x.label)}</span><span class="a">${odTextHTML(x.val)}</span></div>`).join('')}</div>`;
@@ -3753,22 +3778,24 @@ function odToDocx(D,m){
       break;
     }
     case 'sbs':{
-      const hdr=['Same, Add, Revise, Delete','Course #/Name','# of credits','# of times taken','Required, Selective or Elective'];
-      const unit=[1.3,3.2,0.9,0.9,1.4],tu=unit.reduce((a,x)=>a+x,0)*2;
-      const cws=[...unit,...unit].map(x=>Math.floor(W*x/tu));cws[cws.length-1]+=W-cws.reduce((a,x)=>a+x,0);
+      const hdr=['Course #/Name','# of credits','# of times taken','Required, Selective or Elective'];
+      const side=[3.2,0.9,0.9,1.4],unit=[1.3,...side,...side],tu=unit.reduce((a,x)=>a+x,0);
+      const cws=unit.map(x=>Math.floor(W*x/tu));cws[cws.length-1]+=W-cws.reduce((a,x)=>a+x,0);
       const bd={style:BorderStyle.SINGLE,size:4,color:'808080'};
       const cell=(t,ci,o)=>new TableCell({width:{size:cws[ci]??W,type:WidthType.DXA},margins:{top:40,bottom:40,left:80,right:80},...(o||{}),
         children:[new Paragraph({children:[new TextRun({text:String(t??''),size:18,bold:!!(o&&o.bold)})],alignment:o&&o.center?AlignmentType.CENTER:undefined})]});
       const hs={shading:{type:ShadingType.CLEAR,color:'auto',fill:'D9E2F3'},bold:true};
       const rows=[
         new TableRow({tableHeader:true,children:[
-          new TableCell({columnSpan:5,width:{size:cws.slice(0,5).reduce((a,x)=>a+x,0),type:WidthType.DXA},shading:hs.shading,
+          new TableCell({rowSpan:2,width:{size:cws[0],type:WidthType.DXA},margins:{top:40,bottom:40,left:80,right:80},shading:hs.shading,
+            children:[new Paragraph({children:[new TextRun({text:'Same, Add, Revise, Delete',bold:true,size:18})]})]}),
+          new TableCell({columnSpan:4,width:{size:cws.slice(1,5).reduce((a,x)=>a+x,0),type:WidthType.DXA},shading:hs.shading,
             children:[new Paragraph({alignment:AlignmentType.CENTER,children:[new TextRun({text:'Original',bold:true,size:18})]})]}),
-          new TableCell({columnSpan:5,width:{size:cws.slice(5).reduce((a,x)=>a+x,0),type:WidthType.DXA},shading:hs.shading,
+          new TableCell({columnSpan:4,width:{size:cws.slice(5).reduce((a,x)=>a+x,0),type:WidthType.DXA},shading:hs.shading,
             children:[new Paragraph({alignment:AlignmentType.CENTER,children:[new TextRun({text:'Proposed',bold:true,size:18})]})]})]}),
-        new TableRow({tableHeader:true,children:[...hdr,...hdr].map((h,i)=>cell(h,i,hs))}),
-        ...b.rows.map(row=>new TableRow({children:SBS_COLS.map((c,i)=>cell(row[c],i))})),
-        new TableRow({children:[['Total credits',2],[b.tot.o,1],['',2],['Total credits',2],[b.tot.p,1],['',2]].map(([t,span],j,arr)=>{
+        new TableRow({tableHeader:true,children:[...hdr,...hdr].map((h,i)=>cell(h,i+1,hs))}),
+        ...b.rows.map(row=>new TableRow({children:SBS_OUT_COLS.map((c,i)=>cell(row[c],i))})),
+        new TableRow({children:[['Total credits',2],[b.tot.o,1],['',2],['Total credits',1],[b.tot.p,1],['',2]].map(([t,span],j,arr)=>{
           const start=arr.slice(0,j).reduce((a,x)=>a+x[1],0);
           return new TableCell({columnSpan:span,width:{size:cws.slice(start,start+span).reduce((a,x)=>a+x,0),type:WidthType.DXA},
             margins:{top:40,bottom:40,left:80,right:80},shading:{type:ShadingType.CLEAR,color:'auto',fill:'F2F2F2'},
