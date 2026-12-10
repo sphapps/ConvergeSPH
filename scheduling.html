@@ -642,7 +642,8 @@ document.addEventListener('click',function(e){
     <!-- CHTOOL -->
     <div class="view" id="view-chtool">
       <div class="toolbar">
-        <select id="c-cat"><option value="">All Categories</option></select>
+        <div class="msel" id="c-cat" data-all="All Categories" data-noun="Categories"></div>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap;cursor:pointer" title="Only instructors flagged as Program Director in the Faculty Directory"><input type="checkbox" id="c-pd"> PDs only</label>
         <input type="search" id="c-q" placeholder="Search instructor…" style="width:200px">
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap;cursor:pointer" title="Show or hide the BSTA … UNST program columns and the GR CR / UG CR columns"><input type="checkbox" id="c-pc" checked> Program &amp; GR/UG columns</label>
         <button class="btn btn-s" id="btn-exp-cht">⬇ CSV</button>
@@ -1862,7 +1863,7 @@ async function loadData(){
 
   // faculty_directory: id → {first,last,placeholder}
   const dir={};
-  dR.data.forEach(f=>{dir[f.id]={first:f.first_name||'',last:f.last_name||'',ph:!!f.is_placeholder};});
+  dR.data.forEach(f=>{dir[f.id]={first:f.first_name||'',last:f.last_name||'',ph:!!f.is_placeholder,pd:!!f.is_program_director};});
 
   // Build instructors[] from instructor_meta ⨝ faculty_directory.
   // displayName uses the same "Last F." convention, with 2-letter
@@ -1888,7 +1889,7 @@ async function loadData(){
       firstName:d.first, lastName:d.last,
       displayName:dispName(d),
       category:m.fte_category||'', role:m.role||'',
-      email:'', eid:'', isPlaceholder:d.ph
+      email:'', eid:'', isPlaceholder:d.ph, isPD:!!d.pd
     };
     instById[m.faculty_id]=rec;
     return rec;
@@ -1922,6 +1923,25 @@ async function loadData(){
     }
     instructors.forEach(r=>{r.email=facEmail[r.facultyId]||'';});
   }catch(e){/* no emails is a display gap, not a load failure */}
+
+  // Program Director flags (CHTool "PDs only"), best-effort. The flag lives on
+  // faculty.is_program_director (set in the Faculty Directory's Roles section).
+  // Used straight from faculty_directory when that view carries it; otherwise
+  // read from faculty_public (the public directory shows PD chips), then
+  // faculty_profile / faculty. A miss just leaves "PDs only" showing nobody.
+  if(!dR.data.some(f=>'is_program_director' in f)){
+    try{
+      let pR=null;
+      for(const src of ['faculty_public','faculty_profile','faculty']){
+        pR=await fetchAll(src,'id,is_program_director');
+        if(!pR.error&&(pR.data||[]).length)break;
+      }
+      if(pR&&!pR.error){
+        const pdIds=new Set((pR.data||[]).filter(f=>f.is_program_director).map(f=>f.id));
+        instructors.forEach(r=>{r.isPD=pdIds.has(r.facultyId);});
+      }
+    }catch(e){/* no PD flags is a filter gap, not a load failure */}
+  }
 
   // courses: map DB columns back to legacy keys the renderers use.
   const courses=cR.data.map(c=>({
@@ -3337,7 +3357,7 @@ const esc0=s=>String(s??'');
 
 /* ─── CHTOOL ────────────────────────────────────────────────── */
 function renderCht(){
-  const catF=val('c-cat'),q=val('c-q').toLowerCase();
+  const catF=new Set(msVals('c-cat')),q=val('c-q').toLowerCase(),pdOnly=chk('c-pd');
   const fteEx=new Set(DB.courses.filter(c=>c.fteExempt==='Yes').map(c=>c.id));
   const crMap={};DB.courses.forEach(c=>{crMap[c.id]=parseCR(c.credits);});
   const iMap={};DB.instructors.forEach(i=>{if(i.displayName)iMap[i.displayName]=i;});
@@ -3346,13 +3366,14 @@ function renderCht(){
     if(!TERMS.includes(o.term))return;   // CHTool covers the active AY only
     [o.instructor1,o.instructor2].forEach(inst=>{
       if(!inst)return;
-      if(!agg[inst]){const i=iMap[inst]??{};agg[inst]={name:inst,cat:i.category??'',terms:Object.fromEntries(TERMS.map(t=>[t,[]]))};}
+      if(!agg[inst]){const i=iMap[inst]??{};agg[inst]={name:inst,cat:i.category??'',isPD:!!i.isPD,terms:Object.fromEntries(TERMS.map(t=>[t,[]]))};}
       const two=!!(o.instructor1&&o.instructor2),cr=crMap[o.courseId]??0,ex=fteEx.has(o.courseId);
       agg[inst].terms[o.term].push({course:o.fullName,cr,ex,two,pfx:o.prefix,grugb:o.grugb??'GR',eff:ex?0:(two?cr/2:cr),cls:fteClsUnit(ex,two)});
     });
   });
   let instrs=Object.values(agg).sort((a,b)=>a.name.localeCompare(b.name));
-  if(catF)instrs=instrs.filter(i=>i.cat===catF);
+  if(catF.size)instrs=instrs.filter(i=>catF.has(i.cat));
+  if(pdOnly)instrs=instrs.filter(i=>i.isPD);
   if(q)instrs=instrs.filter(i=>i.name.toLowerCase().includes(q));
   const sty='padding:8px 10px;position:sticky;top:0;z-index:5';
   let html=`<table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr style="background:var(--navy);color:white">
@@ -3399,6 +3420,12 @@ function renderCht(){
          +`<td class="cht-ann cht-ann-start" title="${esc(effTipAY(eBy,ayT))}" style="text-align:center;vertical-align:top;font-weight:700;padding:5px 10px;background:${aE>0?'var(--ltgrn)':bg}${aE?';cursor:help':''}">${aE?aE.toFixed(1):''}</td>`
          +ayCell+'</tr>';
   });
+  if(!instrs.length){
+    const cols=2+TERMS.length*3+progs().length+4;
+    html+=`<tr><td colspan="${cols}" class="nores">${pdOnly&&!DB.instructors.some(i=>i.isPD)
+      ?'No Program Directors found — PD flags come from the Faculty Directory (Roles → Program Director).'
+      :'No instructors match.'}</td></tr>`;
+  }
   html+='</tbody></table>';
   $('cht-inner').innerHTML=html;
 }
@@ -5638,10 +5665,10 @@ function restoreListDefaults(){
 /* ─── INIT DROPDOWNS ────────────────────────────────────────── */
 function initDropdowns(){
   const cats=[...new Set(DB.instructors.map(i=>i.category).filter(Boolean))].sort();
-  ['c-cat','i-cat'].forEach(id=>{
-    const s=$(id);if(!s)return;
-    cats.forEach(c=>{const o=document.createElement('option');o.value=c;o.textContent=c;s.appendChild(o);});
-  });
+  // CHTool category is a checkbox multi-select (nothing checked = all);
+  // the Instructors tab keeps its single <select>.
+  msSetOptions('c-cat',cats);
+  {const s=$('i-cat');if(s)cats.forEach(c=>{const o=document.createElement('option');o.value=c;o.textContent=c;s.appendChild(o);});}
   applyAllLists();
 }
 
@@ -5764,6 +5791,7 @@ function wireEvents(){
   $('ps-generate-btn').addEventListener('click',psGenerate);
   // CHTool
   $('c-cat').addEventListener('change',renderCht);
+  $('c-pd').addEventListener('change',renderCht);
   $('c-q').addEventListener('input',renderCht);
   // Program & GR/UG column toggle: a class on the table wrapper, so no re-render.
   // Remembered per browser (a viewer convenience only).
