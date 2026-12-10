@@ -291,6 +291,7 @@ td{padding:7px 10px;vertical-align:middle}
    .has-notes on specificity rather than by ordering. */
 .secpill{display:inline-block;background:var(--lgray);border:1px solid var(--mgray);border-radius:4px;padding:0 6px;font-size:11px;font-weight:700;color:var(--navytx)}
 tr.sec-row td:first-child{padding-left:22px;color:var(--dgray);font-weight:400}
+.peippill{display:inline-block;background:var(--lgray);border:1px solid var(--mgray);border-radius:4px;padding:0 6px;font-size:10px;font-weight:700;letter-spacing:.02em;color:var(--navytx);vertical-align:middle}
 .discpill{display:inline-block;background:var(--lgray);border:1px solid var(--mgray);border-radius:4px;padding:0 6px;font-size:10px;font-weight:700;letter-spacing:.02em;color:var(--dgray);vertical-align:middle}
 tbody tr.disc-row{opacity:.65}
 .schedDiscPill{display:inline-block;background:var(--mgray);color:#fff;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
@@ -644,6 +645,7 @@ document.addEventListener('click',function(e){
       <div class="toolbar">
         <div class="msel" id="c-cat" data-all="All Categories" data-noun="Categories"></div>
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap;cursor:pointer" title="Only instructors flagged as Program Director in the Faculty Directory"><input type="checkbox" id="c-pd"> PDs only</label>
+        <select id="c-peip" aria-label="PE/IP courses" title="Practice Experience / Integrative Project courses are tagged in the Catalog. Applies to this table and its CSV."><option value="">All courses</option><option value="ex">Exclude PE/IP</option><option value="only">Only PE/IP</option></select>
         <input type="search" id="c-q" placeholder="Search instructor…" style="width:200px">
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap;cursor:pointer" title="Show or hide the BSTA … UNST program columns and the GR CR / UG CR columns"><input type="checkbox" id="c-pc" checked> Program &amp; GR/UG columns</label>
         <button class="btn btn-s" id="btn-exp-cht">⬇ CSV</button>
@@ -1073,6 +1075,7 @@ document.addEventListener('click',function(e){
       <div><label>Permission Required</label><select id="cm-perm"><option value="No">No</option><option value="Yes">Yes</option></select></div>
       <div><label>GR / UG / B</label><select id="cm-grugb"><option>GR</option><option>UG</option><option>B</option></select></div>
       <div><label>FTE Exempt</label><select id="cm-fte"><option value="No">No</option><option value="Yes">Yes</option></select></div>
+      <div><label>PE / IP</label><select id="cm-peip"><option value="">Neither</option><option value="PE">Practice Experience</option><option value="IP">Integrative Project</option></select><div class="fhint">Sections follow the base course.</div></div>
       <div><label>Max Cap</label><input id="cm-cap" type="number" placeholder="10"><div class="fhint">Defaults to 10 if left blank.</div></div>
       <div class="s2"><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cm-disc" style="width:auto"> Discontinued</label>
         <div class="fhint">Hidden from the default Catalog view (still shown on Schedule, with a badge). Sections follow this course's status automatically.</div></div>
@@ -1953,6 +1956,7 @@ async function loadData(){
     permission:c.permission_required?'Yes':'No',
     grugb:c.level||'GR',
     fteExempt:c.fte_exempt?'Yes':'No',
+    peIp:c.pe_ip||'',
     maxCap:(c.max_cap??'')+'',
     description:c.description||'',
     discontinued:!!c.discontinued,
@@ -1965,7 +1969,7 @@ async function loadData(){
   // stored copies still matter — faculty.html reads courses.full_name straight
   // from the table — and saveCrs() writes them through on a base save.
   const CRS_INHERIT=['prefix','number','number2','title','credits','pnp','permission',
-    'grugb','fteExempt','maxCap','description','catUrlPsu','catUrlOhsu','discontinued'];
+    'grugb','fteExempt','peIp','maxCap','description','catUrlPsu','catUrlOhsu','discontinued'];
   courses.forEach(c=>{
     if(!c.parentUuid)return;
     const p=courseByUuid[c.parentUuid];
@@ -3356,14 +3360,24 @@ async function psGenerate(){
 const esc0=s=>String(s??'');
 
 /* ─── CHTOOL ────────────────────────────────────────────────── */
+const PEIP_LABEL={PE:'Practice Experience',IP:'Integrative Project'};
+/* #c-peip: '' all · 'ex' drop PE/IP courses · 'only' keep just PE/IP courses.
+   Filters offerings before aggregation, so credits, FTE and the instructor list
+   all reflect it (an instructor with nothing left drops out). */
+function chtPeIpKeep(){
+  const m=val('c-peip');if(!m)return ()=>true;
+  const tagged=new Set(DB.courses.filter(c=>c.peIp).map(c=>c.id));
+  return m==='only'?(id=>tagged.has(id)):(id=>!tagged.has(id));
+}
 function renderCht(){
   const catF=new Set(msVals('c-cat')),q=val('c-q').toLowerCase(),pdOnly=chk('c-pd');
   const fteEx=new Set(DB.courses.filter(c=>c.fteExempt==='Yes').map(c=>c.id));
   const crMap={};DB.courses.forEach(c=>{crMap[c.id]=parseCR(c.credits);});
   const iMap={};DB.instructors.forEach(i=>{if(i.displayName)iMap[i.displayName]=i;});
-  const agg={};
+  const agg={},keep=chtPeIpKeep();
   DB.offerings.forEach(o=>{
     if(!TERMS.includes(o.term))return;   // CHTool covers the active AY only
+    if(!keep(o.courseId))return;
     [o.instructor1,o.instructor2].forEach(inst=>{
       if(!inst)return;
       if(!agg[inst]){const i=iMap[inst]??{};agg[inst]={name:inst,cat:i.category??'',isPD:!!i.isPD,terms:Object.fromEntries(TERMS.map(t=>[t,[]]))};}
@@ -3504,11 +3518,12 @@ function renderCat(){
     const pageId=c.parentId||c.id;
     const cls=[noOff?'no-off':'',c.parentId?'sec-row':'',c.discontinued?'disc-row':''].filter(Boolean).join(' ');
     const discBadge=c.discontinued?' <span class="discpill" title="Discontinued — hidden from the default Catalog view">Discontinued</span>':'';
+    const peIpBadge=c.peIp?' '+symTag(c.peIp,PEIP_LABEL[c.peIp],'class="peippill"'):'';
     h+=`<tr${cls?` class="${cls}"`:''}${noOff?' title="No offerings scheduled in any term"':''}>
       <td><strong>${esc(c.prefix)}</strong></td>
       <td>${esc(c.number)}${c.number2?'/'+esc(c.number2):''}</td>
       <td style="text-align:center">${c.section?`<span class="secpill">${esc(c.section)}</span>`:''}</td>
-      <td style="max-width:240px"><a class="clink" href="?course=${esc(encodeURIComponent(pageId))}" data-course="${esc(pageId)}" title="View course page">${esc(c.title)}</a>${discBadge}</td>
+      <td style="max-width:240px"><a class="clink" href="?course=${esc(encodeURIComponent(pageId))}" data-course="${esc(pageId)}" title="View course page">${esc(c.title)}</a>${peIpBadge}${discBadge}</td>
       <td style="text-align:center">${esc(c.credits)}</td>
       <td style="text-align:center">${esc(c.pnp)}</td>
       <td class="col-internal" style="text-align:center">${c.permission==='Yes'?'✓':''}</td>
@@ -4135,7 +4150,7 @@ function openCM(id){
     const c=DB.courses.find(x=>x.id===id);if(!c)return;
     ensureOpt('cm-pfx',c.prefix);setv('cm-pfx',c.prefix);setv('cm-num',c.number);setv('cm-num2',c.number2);setv('cm-cr',c.credits);
     setv('cm-ttl',c.title);setv('cm-pnp',c.pnp);setv('cm-perm',c.permission);setv('cm-grugb',c.grugb);
-    setv('cm-fte',c.fteExempt);setv('cm-cap',c.maxCap);
+    setv('cm-fte',c.fteExempt);setv('cm-peip',c.peIp||'');setv('cm-cap',c.maxCap);
     setc('cm-disc',c.discontinued===true||c.discontinued==='Yes');
     setv('cm-desc',c.description||'');
     setv('cm-cat-psu',c.catUrlPsu||'');setv('cm-cat-ohsu',c.catUrlOhsu||'');
@@ -4143,6 +4158,7 @@ function openCM(id){
   }else{
     ['cm-num','cm-num2','cm-cr','cm-ttl','cm-desc','cm-cat-psu','cm-cat-ohsu'].forEach(f=>setv(f,''));
     setv('cm-cap','10');            // new courses start at the house default
+    setv('cm-peip','');             // default: neither PE nor IP
     setc('cm-disc',false);
     TERMS.forEach(t=>setc('cm-t-'+t,false));
   }
@@ -4424,6 +4440,7 @@ function crsRow(d){
   return {course_code:d.id, prefix:d.prefix, number:d.number, number2:T(d.number2),
     title:d.title, full_name:d.fullName, credits:T(d.credits), grading:T(d.pnp),
     level:T(d.grugb), permission_required:B(d.permission), fte_exempt:B(d.fteExempt),
+    pe_ip:(d.peIp==='PE'||d.peIp==='IP')?d.peIp:null,
     max_cap:I(d.maxCap),
     description:T(d.description),
     catalog_url_psu:T(d.catUrlPsu), catalog_url_ohsu:T(d.catUrlOhsu),
@@ -4448,7 +4465,7 @@ async function saveCrs(){
     while(DB.courses.some(c=>c.id===id)){k++;id=base+'_'+(k<=letters.length?letters[k-1]:k+1);}
   }
   const data={id,_uuid:uuid,prefix:pfx,number:num,number2:num2,title,fullName:crsFullName(pfx,num,num2,title,''),
-    credits:val('cm-cr'),pnp:val('cm-pnp'),permission:val('cm-perm'),grugb:val('cm-grugb'),fteExempt:val('cm-fte'),
+    credits:val('cm-cr'),pnp:val('cm-pnp'),permission:val('cm-perm'),grugb:val('cm-grugb'),fteExempt:val('cm-fte'),peIp:val('cm-peip'),
     maxCap:val('cm-cap').trim()||'10',   // blank → 10, including on edit of an older course
     description:val('cm-desc').trim(),
     discontinued:chk('cm-disc'),
@@ -4541,7 +4558,7 @@ async function saveCrs(){
       const fn=crsFullName(data.prefix,data.number,data.number2,data.title,s.section);
       Object.assign(s,{prefix:data.prefix,number:data.number,number2:data.number2,
         title:data.title,credits:data.credits,pnp:data.pnp,permission:data.permission,
-        grugb:data.grugb,fteExempt:data.fteExempt,maxCap:data.maxCap,
+        grugb:data.grugb,fteExempt:data.fteExempt,peIp:data.peIp,maxCap:data.maxCap,
         description:data.description,catUrlPsu:data.catUrlPsu,
         catUrlOhsu:data.catUrlOhsu,discontinued:data.discontinued,fullName:fn,parentId:data.id});
       const {error:se}=await sb.from('courses')
@@ -4829,8 +4846,8 @@ function expCht(){
   const fteEx=new Set(DB.courses.filter(c=>c.fteExempt==='Yes').map(c=>c.id));
   const crMap={};DB.courses.forEach(c=>{crMap[c.id]=parseCR(c.credits);});
   const iMap={};DB.instructors.forEach(i=>{if(i.displayName)iMap[i.displayName]=i;});
-  const agg={};
-  DB.offerings.forEach(o=>{if(!TERMS.includes(o.term))return;[o.instructor1,o.instructor2].forEach(inst=>{
+  const agg={},keep=chtPeIpKeep();
+  DB.offerings.forEach(o=>{if(!TERMS.includes(o.term)||!keep(o.courseId))return;[o.instructor1,o.instructor2].forEach(inst=>{
     if(!inst)return;
     if(!agg[inst]){const i=iMap[inst]??{};agg[inst]={name:inst,cat:i.category??'',terms:Object.fromEntries(TERMS.map(t=>[t,[]]))};}
     const two=!!(o.instructor1&&o.instructor2),cr=crMap[o.courseId]??0,ex=fteEx.has(o.courseId);
@@ -4852,7 +4869,7 @@ function expCht(){
     rows.push([inst.name,inst.cat,...tc,...ec,...rc,...fc,...progs().map(p=>pc[p]||""),gc.GR||'',gc.UG||'',aR||'',aE?aE.toFixed(1):'',
       fteFmt(ayv),r?r.status:'none',fteRuleLabel(inst.cat),flag]);
   });
-  dlCSV(rows,`SPH_CHTool_${activeAY||'AY'}.csv`);
+  dlCSV(rows,`SPH_CHTool_${activeAY||'AY'}${({ex:'_excl-PE-IP',only:'_PE-IP-only'})[val('c-peip')]||''}.csv`);
 }
 /* ─── TERM FTE REPORT ───────────────────────────────────────────
    One-term FTE, for requests like the annual ASPPH "adjuncts and non-paid
@@ -5792,6 +5809,7 @@ function wireEvents(){
   // CHTool
   $('c-cat').addEventListener('change',renderCht);
   $('c-pd').addEventListener('change',renderCht);
+  $('c-peip').addEventListener('change',renderCht);
   $('c-q').addEventListener('input',renderCht);
   // Program & GR/UG column toggle: a class on the table wrapper, so no re-render.
   // Remembered per browser (a viewer convenience only).
