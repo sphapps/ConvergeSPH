@@ -1080,7 +1080,7 @@ const SP={
     brings:new Set(['ohsu_cat2']),
     facets:['prog_closure'],
     seeds:[{form:'ohsu_cat2',label:/teach[\s-]*out/i,seed:'elim.teachout'}],
-    hint:'Files PSU’s OCMS Program Elimination form. On an OHSU track it also files OHSU’s Category II form with “Program closure” checked (OHSU then wants its Program Suspension or Closure Request Form). To make this an ordinary program change instead, set Special processes back to None.'}
+    hint:'Files PSU’s OCMS Program Elimination form. On an OHSU track it also files OHSU’s Category II form with “Program closure” checked, plus OHSU’s Program Suspension or Closure Request Form. To make this an ordinary program change instead, set Special processes back to None.'}
 };
 const isDual=r=>!!r&&r.special_process===SP_DUAL;
 const isElim=r=>!!r&&r.special_process===SP_ELIM;
@@ -3909,10 +3909,11 @@ function odProgramModel(d,r,w,mg){
     all.forEach(x=>(x.target_kind==='course'?[x]:relatedCourseItems(x)).filter(y=>y.action==='add').forEach(y=>nm.set(y.id,y)));
     const news=[...nm.values()].sort((a,b)=>(a.seq??0)-(b.seq??0));
     const closure=all.some(x=>x.target_kind==='program'&&(x.change_facets||[]).includes('prog_closure'));
+    const clDone=all.some(x=>{const c=((CCR[x.id]||{}).answers||{})[CLOSURE_KEY];return c&&Object.keys(c).some(k=>!isBlank(c[k]));});
     B.push({t:'ol',intro:'Attach the following documents or information as supplemental material:',items:[
       {text:'Complete Curriculum Side-by-side (Excel)',status:sbDone?'drafted in this CCR (Curriculum Side-by-side)':'not started'},
       {text:'Complete the New Course Form (as needed)',status:news.length?news.map(x=>'#'+seqLabel(x.seq)+' '+targetLabel(x)).join(', '):'no new courses linked'},
-      {text:'Complete Program Suspension or Closure Request Form (as needed)',status:closure?'needed (closure/suspension is checked)':'not needed'},
+      {text:'Complete Program Suspension or Closure Request Form (as needed)',status:clDone?'drafted in this CCR (Program Suspension or Closure Request Form)':closure?'needed (closure/suspension is checked)':'not needed'},
       ...(tcf?[{text:'Track changes version of the Program Requirements (needed if your proposal includes any change(s) to the program requirements)',status:tc||'not attached'}]:[])]});
   }else if(tcf){
     B.push({t:'ol',intro:'If the proposal includes any change(s) to the program requirements, include this supplemental material:',items:[
@@ -4097,8 +4098,44 @@ function odFinModel(d,r,w){
     head:{name:K.raw('fp_name')||'',school:K.raw('fp_school')||'',date:K.raw('fp_date')||''},
     file:odFileName(['OHSU','Financial_Prospectus',ccrCtx(r,'program.name')||itemProgramLabel(r),(partnerOf(r)||{}).name,seasonLabel(r.season_id)]).replace(/\.docx$/,'.xlsx')};
 }
+/* ── Program Suspension or Closure Request Form (cc_011) ──
+   OHSU form (May 2026) filed with the Category II proposal for a program
+   elimination (special process). Suspension or closure, the dates, three
+   prompts, and its own two signatures. */
+const CLOSURE_KEY='ohsu_closure';
+function odClosureModel(d,r,w){
+  const K=odKit(d,r,w),B=[];
+  const kind=String(K.raw('kind')||'').trim(),close=kind!=='Suspension',susp=kind==='Suspension';
+  const withTxt=r.institutions!=='PSU'?' This change’s Category II proposal: #'+seqLabel(r.seq)+' '+r.title+'.':'';
+  B.push({t:'head',title:'Program Suspension or Closure Request Form',intro:'This form should be submitted with a Category II curriculum modification proposal.'+withTxt},
+    {t:'p',text:'Log in or request access to the Program and Curriculum Changes SharePoint site for the deadlines by which proposals need to be submitted to the Office of the Provost for the proposed implementation date.'});
+  B.push({t:'h',text:'Program Information'},
+    odLine('School/College:',K.V('f_school')),odLine('Degree(s):',K.V('f_degree')),odLine('Major:',K.V('f_major')),
+    odLine('Contact’s Name:',K.V('f_cname')),odLine('Contact’s Email:',K.V('f_cemail')));
+  B.push({t:'h',text:'Proposed Change and Timeline'},
+    {t:'p',text:'Indicate below if the request is to suspend or close the program and provide the planned dates for either the suspension or closure.'},
+    odChoice('Request:',['Suspension','Closure'],kind),
+    odLine('Proposed Date for Suspending Admissions:',K.date('d_susp')));
+  if(close)B.push(odLine('Proposed Closure Date:',K.date('d_close')));else K.used.add('d_close');
+  if(susp)B.push(odLine('Proposed Date for Ending the Suspension:',K.date('d_end'),true));else K.used.add('d_end');
+  B.push({t:'h',text:'Proposal'},{t:'p',runs:[{text:'Respond to '},{text:'each',u:true},{text:' of the following:'}]});
+  let n=0;
+  ['p1','p2','p3'].forEach(k=>{
+    const x=K.M[k];if(!x)return;n++;
+    let v=K.V(k);
+    if(k==='p3'&&susp&&isBlank(v))v='Not applicable (suspension, not closure).';
+    B.push({t:'q',n:String(n),text:String(x.f.label||'').replace(/^\s*\d+[.)]\s*/,''),val:v});
+  });
+  const signed=stageDoneDate(r,'ohsu_forms_signed');
+  B.push({t:'h2',text:'Authorization'},
+    {t:'p',text:'All requests must include the signature of the program director and the applicable associate dean. By signing this form, you confirm your request to suspend admission into or close the academic program.'},
+    {t:'sig',signed:signed!=null,date:signed?fmtLong(signed):'',labels:['Program Director Signature','Associate Dean Signature*']},
+    {t:'fn',text:'*Following the Associate Dean’s signature, the Office of the Dean will submit this form along with a Category II curriculum modification proposal as verification of school-level approval to the Office of the Provost-Academic Affairs (ModifyCurriculum@ohsu.edu) to initiate the university-level administrative review process.'},
+    ...K.extras(),odFootBlock(d));
+  return {blocks:B,file:odFileName(['OHSU','Program',susp?'Suspension':'Closure',ccrCtx(r,'program.name')||itemProgramLabel(r),seasonLabel(r.season_id)])};
+}
 const OD_MODEL={ohsu_cat2:odProgramModel,ohsu_cat3:odProgramModel,ohsu_new_course:odNewCourseModel,ohsu_sbs:odSbsModel,
-  ohsu_cat2_dual:odDualModel,[FIN_KEY]:odFinModel};
+  ohsu_cat2_dual:odDualModel,[FIN_KEY]:odFinModel,[CLOSURE_KEY]:odClosureModel};
 
 /* ── Model → page ── */
 function odTextHTML(v){
@@ -4889,6 +4926,8 @@ function wire(){
   $('btn-im-clone').onclick=()=>{const r=itemId&&ITEM_BY_ID[itemId];if(r)openItem(null,r);};
   $('cr-tabs').addEventListener('click',e=>{
     const b=e.target.closest('[data-crtab]');if(!b)return;
+    // Commit the field being typed in to the tab it belongs to before switching.
+    if(document.activeElement&&$('cr-body').contains(document.activeElement))document.activeElement.blur();
     crTab=Number(b.dataset.crtab);renderCcr();
   });
   $('cr-body').addEventListener('input',ccrOnInput);
