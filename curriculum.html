@@ -2957,7 +2957,7 @@ function sbsHTML(f,rows,dis,ov){
     return `<input data-sbsk="${k}" data-i="${i}" data-c="${c}" value="${esc(v)}" aria-label="${esc(lab)}"${wd}${dis}>`;
   };
   const tdCls=c=>c==='pc'?' class="div nm"':(c==='oc'?' class="nm"':'');
-  const acts=i=>dis?'':`<button type="button" class="rrm" data-sbs-mv="${i}|-1" data-sbsk="${k}" aria-label="Move row ${i+1} up" title="Move up"${i===0?' disabled':''}>▲</button><button type="button" class="rrm" data-sbs-mv="${i}|1" data-sbsk="${k}" aria-label="Move row ${i+1} down" title="Move down"${i===n-1?' disabled':''}>▼</button><button type="button" class="rrm" data-sbs-rm="${i}" data-sbsk="${k}" aria-label="Delete row ${i+1}" title="Delete row">✕</button>`;
+  const acts=i=>dis?'':`<button type="button" class="rrm" data-sbs-mv="${i}|-1" data-sbsk="${k}" aria-label="Move row ${i+1} up" title="Move up"${i===0?' disabled':''}>▲</button><button type="button" class="rrm" data-sbs-mv="${i}|1" data-sbsk="${k}" aria-label="Move row ${i+1} down" title="Move down"${i===n-1?' disabled':''}>▼</button><button type="button" class="rrm" data-sbs-ins="${i}" data-sbsk="${k}" aria-label="Insert a blank row below row ${i+1}" title="Insert blank row below">＋</button><button type="button" class="rrm" data-sbs-rm="${i}" data-sbsk="${k}" aria-label="Delete row ${i+1}" title="Delete row">✕</button>`;
   const t=sbsTotals(rows);ov=ov||{};
   const hdr=['Course #/Name','# of credits','# of times taken','Required, Selective or Elective'];
   return `<div class="ccr-sbs-wrap"><table class="ccr-sbs"><thead>
@@ -3141,6 +3141,16 @@ function ccrOnClick(e){
     // Keep focus on the same arrow so a row can be moved several places by keyboard.
     const q=d=>$('cr-body').querySelector(`[data-sbs-mv="${j}|${d}"][data-sbsk="${k}"]`);
     const f=q(dir);(f&&!f.disabled?f:q(-dir))?.focus();
+    return;
+  }
+  const ins=e.target.closest('[data-sbs-ins]');
+  if(ins){
+    const k=ins.dataset.sbsk,rows=w[k],i=Number(ins.dataset.sbsIns);
+    if(!Array.isArray(rows))return;
+    rows.splice(i+1,0,{os:'',oc:'',ocr:'',ot:'',orse:'',ps:'',pc:'',pcr:'',pt:'',prse:''});
+    markDirty();reRenderBody();
+    // Put the cursor in the new row's status so typing can start right away.
+    $('cr-body').querySelector(`[data-sbsk="${k}"][data-i="${i+1}"][data-c="os"]`)?.focus();
     return;
   }
   const rm=e.target.closest('[data-sbs-rm]');
