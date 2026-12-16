@@ -327,6 +327,12 @@ table.ccr-fin td.neg{color:var(--txred,#b3261e)}
 .od-fin tr.sec td{font-weight:700;background:var(--surface-2)}
 .od-fin tr.tot td{font-weight:700}
 .chip.sp{background:var(--ltblue);color:var(--text);border:1px solid transparent}
+.ccr-people{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.chip.pp{font-size:12px;display:inline-flex;align-items:center;gap:4px}
+.pp-x{border:0;background:none;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+.pp-add{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pp-add select{flex:1;min-width:200px}
+.pp-add input{flex:1;min-width:160px}
 .chip.ccr{background:var(--surface-2);color:var(--dgray);border:1px solid var(--rowline)}
 .chip.ccr.full{background:var(--ltgrn);color:var(--txgrn);border-color:transparent}
 
@@ -827,6 +833,7 @@ document.addEventListener('click',function(e){
           <select id="im-sp">
             <option value="">None</option>
             <option value="ohsu_dual_degree">OHSU: New dual degree/certificate (Category II)</option>
+            <option value="program_elimination">Program elimination (PSU + OHSU)</option>
           </select>
           <div class="hint" id="im-sp-hint"></div>
         </div>
@@ -1011,6 +1018,7 @@ let PACKET_KEY='';          // selected packet on the CCR tab
 // Numbered revisions on OHSU Category II / III forms (cc_005)
 let REVS={};                // revision id -> cc_revisions row
 let REV_READY=false;        // false until cc_005 has been run
+let PE_READY=false;         // program elimination (cc_010): its PSU form version exists
 let SP_READY=false;         // special processes (cc_009): false until it has been run
 let crRevEdit={};           // revision id -> working copy while the CCR modal is open
 
@@ -1054,16 +1062,36 @@ const FIELD_LBL={
    PSU side never changes. ohsu_dual_degree = OHSU Policy 02-50-055 §5.B.iii:
    a new dual degree/certificate combining two existing programs, filed on
    OHSU's Category II (New Dual Degree/Certificate) form. */
-const SP_DUAL='ohsu_dual_degree';
+const SP_DUAL='ohsu_dual_degree',SP_ELIM='program_elimination';
 const SP={
   [SP_DUAL]:{label:'OHSU: New dual degree/certificate (Category II)',chip:'Dual degree',
     kind:'New dual degree/certificate',
     replaces:new Set(['ohsu_cat2','ohsu_cat3']),   // its own Category II form takes their place
     brings:new Set(['ohsu_sbs']),                  // Program of Study: one side-by-side table per degree
-    hint:'Files OHSU’s Category II (New Dual Degree/Certificate) form and Financial Prospectus in place of the regular Category II/III form, with a side-by-side for each degree. The PSU process doesn’t change.'}
+    hint:'Files OHSU’s Category II (New Dual Degree/Certificate) form and Financial Prospectus in place of the regular Category II/III form, with a side-by-side for each degree. The PSU process doesn’t change.'},
+  /* Program elimination (cc_010): always Program + Remove, and every program
+     removal is one. PSU files OCMS's Program Elimination form; on an OHSU
+     track the regular Category II form comes along with "Program closure"
+     checked and its teach-out prompt seeded from the PSU teach-out plan.
+     exclusive = no other form applies (no program-change forms, no placeholders). */
+  [SP_ELIM]:{label:'Program elimination (PSU + OHSU)',chip:'Elimination',
+    kind:'Program elimination',exclusive:true,
+    replaces:new Set(),
+    brings:new Set(['ohsu_cat2']),
+    facets:['prog_closure'],
+    seeds:[{form:'ohsu_cat2',label:/teach[\s-]*out/i,seed:'elim.teachout'}],
+    hint:'Files PSU’s OCMS Program Elimination form. On an OHSU track it also files OHSU’s Category II form with “Program closure” checked (OHSU then wants its Program Suspension or Closure Request Form). To make this an ordinary program change instead, set Special processes back to None.'}
 };
 const isDual=r=>!!r&&r.special_process===SP_DUAL;
+const isElim=r=>!!r&&r.special_process===SP_ELIM;
 // The second program on a dual degree/certificate change: {id, name, title, prog}.
+// A program elimination always has "Program closure" among its facets (the
+// OHSU Category II form checks it), whatever was saved before cc_010.
+function normItem(r){
+  const spd=r&&SP[r.special_process];
+  if(spd&&spd.facets){const f=new Set(r.change_facets||[]);spd.facets.forEach(k=>f.add(k));r.change_facets=[...f];}
+  return r;
+}
 function partnerOf(r){
   if(!isDual(r))return null;
   if(r.partner_program_id!=null&&PROGRAMS[r.partner_program_id]){const p=PROGRAMS[r.partner_program_id];return {id:p.id,name:p.name||'',title:progTitle(p),prog:p};}
@@ -1246,6 +1274,7 @@ async function loadData(){
   REVS={}; if(REV_READY)(rvR.data||[]).forEach(v=>{REVS[v.id]=v;});
   FORM_DEFS=CCR_READY?(fdR.data||[]):[];
   FORM_DEFS.forEach(sbsAddDegree2);
+  PE_READY=SP_READY&&FORM_DEFS.some(d=>(((d.definition||{}).applies||{}).special_process||[]).includes(SP_ELIM));
   CCR={}; if(CCR_READY)(ccR.data||[]).forEach(c=>{CCR[c.item_id]=c;});
   PROG_COURSES=pcR.error?[]:(pcR.data||[]);
   PROG_GROUPS=pcgR.error?[]:(pcgR.data||[]);
@@ -1260,7 +1289,7 @@ async function loadData(){
   CAL=(calR.data||[]).sort((a,b)=>String(a.event_date).localeCompare(String(b.event_date)));
   FACETS=(fcR.data||[]).filter(f=>f.active!==false).sort((a,b)=>a.sort-b.sort);
   FACET_BY_KEY={}; FACETS.forEach(f=>{FACET_BY_KEY[f.key]=f;});
-  ITEMS=itR.data||[];
+  ITEMS=(itR.data||[]).map(normItem);
   ITEM_BY_ID={}; ITEMS.forEach(r=>{ITEM_BY_ID[r.id]=r;});
   EVENTS={}; (evR.data||[]).forEach(e=>{(EVENTS[e.item_id]=EVENTS[e.item_id]||{})[e.stage_id]=e;});
   LINKS=lkR.data||[];
@@ -1559,17 +1588,32 @@ function renderFacets(){
 function imSync(){
   // Special process first: a dual degree/certificate is a change to an
   // existing program, filed as OHSU Category II.
-  const sp=SP_READY?val('im-sp'):'';
   $('im-sp-wrap').style.display=SP_READY?'':'none';
-  const dual=sp===SP_DUAL;
+  { const o=$('im-sp').querySelector('option[value="'+SP_ELIM+'"]');if(o){o.hidden=!PE_READY;o.disabled=!PE_READY;} }
+  // Program elimination ⇔ Program + Remove. Leaving it through the dropdown
+  // turns the change back into an ordinary program change.
+  if(PE_READY){
+    const was=imSpPrev,now=val('im-sp');
+    if(was===SP_ELIM&&now!==SP_ELIM&&radioVal('im-action')==='remove')setRadio('im-action','edit');
+    else if(now!==SP_ELIM&&radioVal('im-target')==='program'&&radioVal('im-action')==='remove')setv('im-sp',SP_ELIM);
+  }
+  const sp=SP_READY?val('im-sp'):'';
+  imSpPrev=sp;
+  const dual=sp===SP_DUAL,elim=sp===SP_ELIM;
   if(dual){
     if(radioVal('im-target')!=='program')setRadio('im-target','program');
     if(radioVal('im-action')!=='edit')setRadio('im-action','edit');
     setv('im-cat','2');
   }
-  $('im-tgt-course').disabled=imReadOnly||dual;
+  if(elim){
+    if(radioVal('im-target')!=='program')setRadio('im-target','program');
+    if(radioVal('im-action')!=='remove')setRadio('im-action','remove');
+    setv('im-cat',val('im-inst')==='PSU'?'':'2');
+  }
+  $('im-tgt-course').disabled=imReadOnly||dual||elim;
   $('im-act-remove').disabled=imReadOnly||dual;
-  $('im-cat').disabled=imReadOnly||dual;
+  $('im-act-edit').disabled=imReadOnly||elim;
+  $('im-cat').disabled=imReadOnly||dual||elim;
   $('im-sp-hint').textContent=sp&&SP[sp]?SP[sp].hint:'';
   $('im-partner-wrap').style.display=dual?'':'none';
   $('im-ext-partner').classList.toggle('on',dual&&val('im-partner')==='__ext__');
@@ -1657,6 +1701,7 @@ function addLink(){
 }
 
 let imReadOnly=false;
+let imSpPrev='';            // special process as of the last imSync (to tell which control moved)
 // src: an existing change to copy into a NEW change (Clone change). Its form
 // fields are copied; stage dates, links and the CCR start fresh, and the
 // title is left blank so it regenerates.
@@ -1692,6 +1737,7 @@ function openItem(id,src){
   setv('im-level',f?f.student_level:'GR');
   setv('im-cat',f&&f.ohsu_category?String(f.ohsu_category):'');
   setv('im-sp',f&&f.special_process?f.special_process:'');
+  imSpPrev=val('im-sp');
   setv('im-partner',f&&f.partner_external_name?'__ext__':(f&&f.partner_program_id!=null?f.partner_program_id:''));
   setv('im-partner-ext',f&&f.partner_external_name?f.partner_external_name:'');
   setv('im-inst',f?f.institutions:'both');
@@ -1805,6 +1851,11 @@ function readForm(){
       else p.partner_program_id=N(val('im-partner'));
       p.ohsu_category=2;
     }
+    if(PE_READY&&tgt==='program'&&act==='remove')p.special_process=SP_ELIM;
+    if(p.special_process===SP_ELIM){
+      p.change_facets=SP[SP_ELIM].facets.filter(k=>FACET_BY_KEY[k]);
+      p.ohsu_category=p.institutions==='PSU'?null:2;
+    }
   }
   return p;
 }
@@ -1819,6 +1870,7 @@ function suggestTitle(p){
   }
   const pn=(p.is_external?p.external_name:(PROGRAMS[p.program_id]&&PROGRAMS[p.program_id].name))||'Program';
   if(isDual(p)){const pt=partnerOf(p);return pn+(pt?' + '+pt.name:'')+' – New dual degree/certificate';}
+  if(isElim(p))return pn+' – Program elimination';
   if(p.action==='remove')return pn+' – Remove program';
   return pn+' – Program change'+tail;
 }
@@ -1842,8 +1894,10 @@ function targetKey(p){
     const b=p.partner_external_name?'x:'+String(p.partner_external_name).trim().toLowerCase():'p:'+(p.partner_program_id??'');
     return 'dd:'+[a,b].sort().join('+');
   }
-  if(p.is_external){const n=String(p.external_name??'').trim().toLowerCase();return n?'xp:'+n:null;}
-  return p.program_id?'p:'+p.program_id:null;
+  // An elimination is only a duplicate of another elimination of the same program.
+  const ek=isElim(p)?'elim:':'';
+  if(p.is_external){const n=String(p.external_name??'').trim().toLowerCase();return n?ek+'xp:'+n:null;}
+  return p.program_id?ek+'p:'+p.program_id:null;
 }
 function apccDone(r){
   const s=Object.values(STAGES).find(x=>x.key==='apcc_approval');
@@ -2247,7 +2301,7 @@ const REL_LBL={core_required:'Core required',program_required:'Program required'
 const REL_ORDER=['core_required','program_required','elective','culminating_experience','other'];
 const REL_CR={core_required:'core_credits',program_required:'program_credits',elective:'elective_credits',
   culminating_experience:'culminating_credits',other:'other_credits'};
-const ANSWER_TYPES=new Set(['text','textarea','select','yesno','number','date','links','sbs','checks','finp']);
+const ANSWER_TYPES=new Set(['text','textarea','select','yesno','number','date','links','sbs','checks','finp','people']);
 const SBS_ST=['Same','Add','Revise','Delete'],SBS_RSE=['Required','Selective','Elective'];
 const SBS_COLS=['os','oc','ocr','ot','orse','ps','pc','pcr','pt','prse'];
 // One Same/Add/Revise/Delete choice per row covers both sides. Rows keep it in
@@ -2284,6 +2338,11 @@ function formApplies(d,r){
   const sp=r.special_process||null,spd=sp&&SP[sp];
   if(a.special_process&&!a.special_process.includes(sp))return false;
   if(spd&&spd.replaces.has(d.form_key))return false;
+  if(spd&&spd.exclusive){
+    // Only the process's own forms, plus the ones it brings on an OHSU track.
+    if(spd.brings.has(d.form_key))return r.institutions!=='PSU';
+    if(!(a.special_process||[]).includes(sp))return false;
+  }
   if(spd&&spd.brings.has(d.form_key)&&r.institutions!=='PSU')return true;
   if(courseCatForm(d,r))return true;
   if(a.action&&!a.action.includes(r.action))return false;
@@ -2409,6 +2468,28 @@ function progDegree(p){
   if(/cert/i.test(c))return 'Graduate certificate';
   return '';
 }
+// PSU department for a program, as OCMS lists it (a guess from the name; editable).
+function progDept(p){
+  if(!p)return '';
+  const n=(p.name||'').toLowerCase();
+  if(/biostat/.test(n))return 'Biostatistics';
+  if(/epidem/.test(n))return 'Epidemiology';
+  if(/environment/.test(n))return 'Environmental Systems and Human Health';
+  if(/management|policy/.test(n))return 'Health Systems Management and Policy';
+  if(/promotion|community/.test(n))return 'Community Health';
+  return '';
+}
+// Program elimination: the PSU teach-out plan as one block, for OHSU Category
+// II's teach-out prompt.
+function elimTeachOut(r){
+  const w=crWork.psu_program_elim||((CCR[r.id]&&CCR[r.id].answers)||{}).psu_program_elim||{};
+  const parts=[];
+  if(!isBlank(w.to_summary))parts.push(String(w.to_summary).trim());
+  if(!isBlank(w.to_elig_end))parts.push('Students remain eligible to finish through '+String(w.to_elig_end).trim()+(isBlank(w.to_last_cat)?'':' (last catalog: '+String(w.to_last_cat).trim()+')')+'.');
+  if(!isBlank(w.to_enrolled))parts.push('Students currently enrolled: '+String(w.to_enrolled).trim()+'.');
+  if(!isBlank(w.to_others)&&!/^none\.?$/i.test(String(w.to_others).trim()))parts.push('Other programs or institutions involved: '+String(w.to_others).trim());
+  return parts.join('\n\n');
+}
 /* A program's requirements are a tree, as edited on the Programs page:
    courses and custom-text lines (program_courses) can sit inside AND/OR
    groups (program_course_groups), groups can nest, and "Other" can hold
@@ -2520,6 +2601,14 @@ function ccrCtx(r,key){
     case 'program.degree':return progDegree(p);
     case 'program.requirements_text':return p?progReqText(p.id):'';
     case 'program.sbs':return p?progSbs(p.id):[];
+    // Program elimination (special process).
+    case 'program.department':return progDept(p);
+    case 'program.ocms_list':{
+      if(r.student_level==='UG')return 'Undergraduate Programs';
+      const g=progDegree(p);
+      return g==='PhD'?'Doctoral programs':g==='Graduate certificate'?'Graduate Certificates':p?'Graduate programs':'';
+    }
+    case 'elim.teachout':return elimTeachOut(r);
     // Dual degree/certificate (special process): the second program.
     case 'item.term_ay':{const y=seasonYears(r.season_id);return 'Fall '+y[0]+', AY '+y[0]+'-'+y[1].slice(2);}
     case 'partner.title':{const t=partnerOf(r);return t?t.title:'';}
@@ -2554,9 +2643,12 @@ function seedValue(r,s){
 // Fill in starting values for fields that have never had one.
 function initForm(d,r){
   const w=crWork[d.form_key]=crWork[d.form_key]||{};
+  const spSeeds=((SP[r.special_process]||{}).seeds||[]).filter(x=>x.form===d.form_key);
   eachField(d,f=>{
     if(w[f.key]!==undefined||!ANSWER_TYPES.has(f.type))return;
-    let v=f.seed?seedValue(r,f.seed):undefined;
+    // A special process can seed another form's field, matched by its wording.
+    const sps=!f.seed&&spSeeds.find(x=>x.label.test(f.label||''));
+    let v=f.seed?seedValue(r,f.seed):sps?seedValue(r,sps.seed):undefined;
     if(isBlank(v)&&f.default!=null)v=f.default;
     if(isBlank(v)&&f.options==='$years')v=seasonYears(r.season_id)[0];
     if(!isBlank(v))w[f.key]=clone({v}).v;
@@ -2808,6 +2900,15 @@ function fieldHTML(f,r,w){
       if(f.seed&&!dis)ctl+=`<div class="sbs-add acts"><button type="button" class="btn btn-s" data-ck-reset="${esc(f.key)}">Re-check from linked changes</button></div>`;
       break;
     }
+    case 'people':{
+      const list=peopleList(v),have=new Set(list.map(x=>x.id).filter(Boolean));
+      const opts=Object.values(FACULTY).filter(x=>!have.has(x.id))
+        .sort((a,b)=>(a.last_name||'').localeCompare(b.last_name||'')||(a.first_name||'').localeCompare(b.first_name||''));
+      ctl=`<div class="ccr-people">${list.length?list.map((x,i)=>`<span class="chip pp">${esc(x.name)}${x.id?'':' <span class="muted">(typed)</span>'}${dis?'':` <button type="button" class="pp-x" data-pp-rm="${esc(f.key)}" data-i="${i}" aria-label="Remove ${esc(x.name)}">×</button>`}</span>`).join(''):'<span class="muted">None</span>'}</div>`;
+      if(!dis)ctl+=`<div class="pp-add"><select id="${esc(id)}" data-pp-add="${esc(f.key)}" aria-label="Add a collaborator from the faculty directory"><option value="">Add from the faculty directory…</option>${opts.map(x=>`<option value="${esc(x.id)}">${esc(x.last_name||'')}, ${esc(x.first_name||'')}</option>`).join('')}</select>
+        <input data-pp-name="${esc(f.key)}" placeholder="Or type a name" aria-label="Type a collaborator's name"><button type="button" class="btn btn-s" data-pp-type="${esc(f.key)}">Add</button></div>`;
+      break;
+    }
     case 'note':
       ctl=`<div class="ccr-note">${esc(f.text||'')}</div>`;break;
     case 'sbs':
@@ -2836,6 +2937,9 @@ function fieldHTML(f,r,w){
   }
   return `<div class="ccr-f" data-f="${esc(f.key)}">${lab}${ctl}${meta.length?`<div class="ccr-meta">${meta.join('')}</div>`:''}${notesHTML(f.notes)}</div>`;
 }
+// People fields store [{id: faculty id or null, name}]. The name is kept so a
+// printout still reads right if the faculty record changes or goes away.
+function peopleList(v){return (Array.isArray(v)?v:[]).filter(x=>x&&(x.name||x.id)).map(x=>({id:x.id||null,name:(x.id&&FACULTY[x.id]?facName(FACULTY[x.id]):'')||x.name||''}));}
 function sbsTotals(rows){
   const n=x=>{const m=String(x??'').match(/\d+(?:\.\d+)?/);return m?Number(m[0]):0;};
   const o=rows.filter(r=>!isBlank(r.oc)&&sbsSt(r)!=='Add').reduce((s,r)=>s+n(r.ocr),0);
@@ -3048,6 +3152,13 @@ function ccrOnInput(e){
   if(crReadOnly)return;
   const el=e.target,w=curWork();if(!w)return;
   if(revOnInput(e,el,w))return;
+  if(el.dataset.ppAdd){
+    const k=el.dataset.ppAdd,fid=el.value;if(!fid||!FACULTY[fid])return;
+    const list=peopleList(w[k]);
+    if(!list.some(x=>x.id===fid))list.push({id:fid,name:facName(FACULTY[fid])});
+    w[k]=list;markDirty();reRenderBody();return;
+  }
+  if(el.dataset.ppName)return;   // typed name waits for its Add button
   if(el.dataset.ck){
     const k=el.dataset.ck;
     const vals=[...$('cr-body').querySelectorAll(`input[data-ck="${k}"]:checked`)].map(x=>x.value);
@@ -3119,6 +3230,16 @@ function ccrOnClick(e){
   if(crReadOnly)return;
   const w=curWork();if(!w)return;
   if(revOnClick(e,w))return;
+  const ppr=e.target.closest('[data-pp-rm]');
+  if(ppr){const k=ppr.dataset.ppRm,list=peopleList(w[k]);list.splice(Number(ppr.dataset.i),1);w[k]=list;markDirty();reRenderBody();return;}
+  const ppt=e.target.closest('[data-pp-type]');
+  if(ppt){
+    const k=ppt.dataset.ppType,inp=$('cr-body').querySelector(`input[data-pp-name="${k}"]`),nm=(inp&&inp.value||'').trim();
+    if(!nm)return;
+    const list=peopleList(w[k]);
+    if(!list.some(x=>x.name.toLowerCase()===nm.toLowerCase()))list.push({id:null,name:nm});
+    w[k]=list;markDirty();reRenderBody();return;
+  }
   const ckr=e.target.closest('[data-ck-reset]');
   if(ckr){
     const k=ckr.dataset.ckReset,d=crForms[crTab],r=ITEM_BY_ID[crItemId];
@@ -3377,6 +3498,7 @@ function answerHTML(f,r,w){
   }
   else v=w[f.key];
   if(isBlank(v))return null;
+  if(f.type==='people')return esc(peopleList(v).map(x=>x.name).join(', '))||null;
   if(f.type==='checks'){
     const on=new Set(v);
     return esc((f.options||[]).filter(o=>on.has(o.k)).map(o=>(o.indent?'  ':'')+o.label.replace(/:$/,'')).join('\n'));
@@ -4797,6 +4919,7 @@ function wire(){
   });
   $('im-prog').addEventListener('change',imSync);
   $('im-sp').addEventListener('change',imSync);
+  $('im-inst').addEventListener('change',()=>{if(val('im-sp')===SP_ELIM)imSync();});
   $('im-partner').addEventListener('change',imSync);
   $('im-facets').addEventListener('change',e=>{
     const cb=e.target.closest('input[type=checkbox]');if(!cb)return;
