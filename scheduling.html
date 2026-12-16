@@ -1031,7 +1031,7 @@ document.addEventListener('click',function(e){
       </div>
       <div><label>Days</label><select id="om-days"></select></div>
       <div><label>Start / End Time</label><input id="om-time" placeholder="e.g. 1300-1450"></div>
-      <div><label>Modality</label><select id="om-mod"><option value="">–</option><option>Online (async)</option><option>Online (sync)</option><option>Hybrid</option><option>In-Person</option><option>By Arrangement</option><option>Dept Arranged</option><option>Attend Anywhere</option></select></div>
+      <div><label>Modality</label><select id="om-mod"><option value="">–</option><option>Online (async)</option><option>Online (sync)</option><option>Hybrid</option><option>In-Person</option><option>Dept Arranged</option></select></div>
       <div><label>LMS</label><select id="om-lms"><option value="">–</option></select></div>
       <div><label>Where Roomed</label><input id="om-room" placeholder="e.g. OHSU, PSU, Online"></div>
       <div><label>Room #</label><input id="om-roomn"></div>
@@ -3155,7 +3155,7 @@ function renderPubSched(){
 const PS_MODALITY={
   'In-Person':'In-Person','Hybrid':'Hybrid',
   'Online (async)':'Online, Asynchronous','Online (sync)':'Online, Synchronous',
-  'Dept Arranged':'Dept. Arranged','By Arrangement':'Dept. Arranged'
+  'Dept Arranged':'Dept. Arranged'
 };
 const psModalityText=m=>PS_MODALITY[String(m||'').trim()]||String(m||'').trim();
 const psNumSort=s=>{const m=String(s||'').match(/\d+/);return m?parseInt(m[0],10):999999;};
@@ -5751,7 +5751,7 @@ function wireEvents(){
   });
   $('btn-ld2-unlock').addEventListener('click',()=>setLockdown(false));
   // Schedule
-  msSetOptions('f-mod',['Online (async)','Online (sync)','Hybrid','In-Person','By Arrangement','Dept Arranged','Attend Anywhere']);
+  msSetOptions('f-mod',['Online (async)','Online (sync)','Hybrid','In-Person','Dept Arranged']);
   msSetOptions('f-level',[{v:'GR',l:'Graduate (GR)'},{v:'UG',l:'Undergraduate (UG)'},{v:'B',l:'Both (B)'}]);
   ['f-term','f-pfx'].forEach(id=>_msEnsure(id));
   ['f-term','f-pfx','f-mod','f-level'].forEach(id=>$(id).addEventListener('change',renderSched));
@@ -6276,9 +6276,7 @@ const TDB_MODALITY_MAP = {
   'Online (async)':'Online - No Scheduled Meetings',
   'Online (sync)':'Online - Scheduled Meetings - Dean Approval Required',
   'Hybrid':'Hybrid',
-  'Dept Arranged':'Department Arranged',
-  'By Arrangement':'Department Arranged',
-  'Attend Anywhere':'Department Arranged'
+  'Dept Arranged':'Department Arranged'
 };
 function tdbMapModality(m){ return TDB_MODALITY_MAP[m]||''; }
 /* Hyphen/spacing-insensitive compare so a legacy "Department-Arranged" in the
