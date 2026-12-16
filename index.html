@@ -82,6 +82,9 @@ main .intro{font-size:14.5px;color:var(--text);line-height:1.6;margin-top:18px;m
    an invitation to sign in, just a way back for people who are signed in. */
 #signed-note{display:none;margin-top:36px;font-size:12.5px;color:var(--dgray)}
 #signed-note a{color:var(--teal)}
+/* Link to the changelog/roadmap page, under the tiles. */
+.whatsnew{margin-top:32px;font-size:13px}
+.whatsnew a{color:var(--teal)}
 /* Skip link (WCAG 2.4.1 Bypass Blocks): off-screen until it gets keyboard
    focus, then drops into the top-left corner. Activating it moves focus to
    the main landmark (#main, tabindex -1); main itself needs no focus ring. */
@@ -130,6 +133,8 @@ document.addEventListener('click',function(e){
       <div class="ds">Degree programs, competencies, and required courses</div>
     </a></li>
   </ul>
+
+  <p class="whatsnew"><a href="changelog.html">What's new &amp; what's next</a></p>
 
   <p id="signed-note">You're signed in. <a href="signin.html">Go to your ConvergeSPH apps</a></p>
 </main>

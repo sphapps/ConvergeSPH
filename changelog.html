@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What's New &amp; What's Next — ConvergeSPH | OHSU-PSU School of Public Health</title>
+<meta name="description" content="ConvergeSPH changelog and roadmap: what has been added to the OHSU-PSU School of Public Health's course, faculty, program and curriculum tools, and what is planned next.">
+<!-- Theme: applied before first paint so there is no white flash on load.
+     Shares the 'sph-theme' key with the other ConvergeSPH pages. -->
+<script>
+(function(){var t=null;try{t=localStorage.getItem('sph-theme');}catch(e){}
+ if(t!=='dark'&&t!=='light'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches)?'dark':'light';}
+ document.documentElement.setAttribute('data-theme',t);})();
+</script>
+<style>
+/* ═══ TOKENS (shared with the other ConvergeSPH pages) ══════════════════ */
+:root {
+  color-scheme:light;
+  --navy:#1F3864; --navyhv:#2d4a7a; --teal:#2E75B6; --ltblue:#D6E4F0;
+  --lgray:#F4F6F9; --mgray:#CBD5E1; --dgray:#475569; --text:#1E293B;
+  --surface:#FFFFFF; --surface-2:#F8FAFC; --navytx:#1F3864;
+  --rowline:#EFF3F8; --muted:#94A3B8;
+}
+html[data-theme="dark"] {
+  color-scheme:dark;
+  --navy:#152036; --navyhv:#22335A; --teal:#6FB2E8; --ltblue:#22314C;
+  --lgray:#0E1626; --mgray:#3B4A63; --dgray:#9AABC2; --text:#DDE4EE;
+  --surface:#18223A; --surface-2:#131B2E; --navytx:#93BAE8;
+  --rowline:#27334D; --muted:#8FA0B8;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--lgray);color:var(--text);
+  min-height:100vh;line-height:1.5}
+a{color:var(--teal)}
+a:focus-visible,button:focus-visible{outline:2px solid var(--teal);outline-offset:3px;border-radius:4px}
+
+/* ═══ TOP BAR ═══════════════════════════════════════════════════════ */
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 20px 0}
+.topbar .back{font-size:12.5px;color:var(--teal);text-decoration:none}
+.topbar .back:hover{text-decoration:underline}
+#btn-theme{background:var(--surface);border:1px solid var(--mgray);color:var(--text);
+  border-radius:4px;cursor:pointer;font-size:13px;line-height:1;padding:6px 10px;font-family:inherit}
+#btn-theme:hover{background:var(--surface-2)}
+
+/* ═══ LAYOUT ════════════════════════════════════════════════════════ */
+main{max-width:860px;margin:0 auto;padding:28px 20px 60px}
+.hero{text-align:center;margin-bottom:28px}
+.hero h1{font-size:clamp(30px,5vw,44px);font-weight:800;letter-spacing:-.4px;color:var(--navytx)}
+.hero .tag{font-size:14.5px;color:var(--dgray);margin-top:6px}
+.hero .intro{font-size:14.5px;margin:16px auto 0;max-width:62ch}
+.jump{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 16px;margin-top:18px;font-size:13px;list-style:none}
+
+h2.part{font-size:22px;color:var(--navytx);margin:40px 0 6px;padding-bottom:6px;border-bottom:2px solid var(--mgray)}
+p.part-note{font-size:13px;color:var(--dgray);margin-bottom:16px}
+
+/* ═══ ROADMAP CARDS ═════════════════════════════════════════════════ */
+.rm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;align-items:start}
+.rm-card{background:var(--surface);border:1px solid var(--rowline);border-radius:10px;padding:16px 18px;
+  box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.rm-card h3{font-size:15px;color:var(--navytx);margin-bottom:8px}
+.rm-card ul{list-style:none;display:flex;flex-direction:column;gap:8px}
+.rm-card li{font-size:13.5px;padding-left:14px;position:relative}
+.rm-card li::before{content:"";position:absolute;left:0;top:.6em;width:6px;height:6px;border-radius:50%;
+  border:1.5px solid var(--teal)}
+.rm-card li strong{color:var(--text)}
+
+/* ═══ "YOU ARE HERE" DIVIDER ═══════════════════════════════════════ */
+.now{display:flex;align-items:center;gap:12px;margin:40px 0 0;color:var(--dgray);font-size:12.5px;
+  font-weight:600;letter-spacing:.4px;text-transform:uppercase}
+.now::before,.now::after{content:"";flex:1;height:1px;background:var(--mgray)}
+
+/* ═══ CHANGELOG TIMELINE ═══════════════════════════════════════════ */
+.month{margin-top:28px}
+.month h3{font-size:16px;color:var(--navytx);margin-bottom:10px}
+.log{list-style:none;border-left:2px solid var(--mgray);margin-left:6px}
+.log>li{position:relative;padding:0 0 14px 20px}
+.log>li::before{content:"";position:absolute;left:-7px;top:5px;width:12px;height:12px;border-radius:50%;
+  background:var(--surface);border:2px solid var(--teal)}
+.log>li.big::before{background:var(--teal)}
+.log time{display:block;font-size:12px;font-weight:600;color:var(--dgray)}
+.log .items{list-style:none;margin-top:4px;display:flex;flex-direction:column;gap:5px}
+.log .items li{font-size:13.5px}
+.app{display:inline-block;font-size:11px;font-weight:600;line-height:1.2;color:var(--navytx);
+  background:var(--ltblue);border-radius:10px;padding:2px 8px;margin-right:6px;vertical-align:1px;white-space:nowrap}
+.log>li.big .items li strong{color:var(--navytx)}
+
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--mgray);font-size:12.5px;color:var(--dgray);text-align:center}
+
+/* Skip link (WCAG 2.4.1 Bypass Blocks) */
+.skip{position:absolute;left:12px;top:-100px;z-index:10001;background:var(--navy);color:#fff;padding:9px 16px;border-radius:4px;font:600 14px/1.2 'Segoe UI',system-ui,sans-serif;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.skip:focus{top:8px;outline:3px solid #fff;outline-offset:-6px}
+#main:focus{outline:none}
+@media (max-width:420px){.rm-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<script>
+/* Skip link: focus <main> without putting #main in the URL. */
+document.addEventListener('click',function(e){
+  var a=e.target.closest&&e.target.closest('a.skip'),m=document.getElementById('main');
+  if(!a||!m)return;
+  e.preventDefault();m.focus();
+});
+</script>
+
+<header class="topbar">
+  <a class="back" href="index.html">ConvergeSPH home</a>
+  <button id="btn-theme" title="Switch to dark mode" aria-label="Switch to dark mode">🌙</button>
+</header>
+
+<main id="main" tabindex="-1">
+  <div class="hero">
+    <h1>What's New &amp; What's Next</h1>
+    <p class="tag">ConvergeSPH · OHSU-PSU School of Public Health</p>
+    <p class="intro">ConvergeSPH brings the School's course scheduling, faculty directory, degree
+      programs, and curricular change tracking together in one place, shared across both
+      institutions. Here's what's planned next, followed by everything added so far.</p>
+    <ul class="jump" aria-label="Jump to section">
+      <li><a href="#next">Coming next</a></li>
+      <li><a href="#history">History</a></li>
+      <li><a href="#m-2026-12">Dec</a></li>
+      <li><a href="#m-2026-11">Nov</a></li>
+      <li><a href="#m-2026-10">Oct</a></li>
+      <li><a href="#m-2026-09">Sep</a></li>
+      <li><a href="#m-2026-08">Aug</a></li>
+      <li><a href="#m-2026-07">Jul</a></li>
+      <li><a href="#m-2026-06">Apr–Jun</a></li>
+    </ul>
+  </div>
+
+  <!-- ═════════════════════════ ROADMAP ═════════════════════════
+       Keep in sync with the roadmap panels in scheduling.html and faculty.html. -->
+  <h2 class="part" id="next">Coming next</h2>
+  <p class="part-note">Planned work, grouped by area. Plans can change; items aren't listed in a promised order.</p>
+
+  <div class="rm-grid">
+    <section class="rm-card" aria-labelledby="rm-platform">
+      <h3 id="rm-platform">Platform</h3>
+      <ul>
+        <li><strong>Accessibility</strong>: Bringing every ConvergeSPH page up to WCAG 2.1 AA, in line with PSU&rsquo;s federal digital accessibility requirements, ahead of the April 2027 deadline.</li>
+        <li><strong>Sign-in Reliability</strong>: Fixing the intermittent problem some OHSU users have with their emailed sign-in link.</li>
+      </ul>
+    </section>
+
+    <section class="rm-card" aria-labelledby="rm-faculty">
+      <h3 id="rm-faculty">Faculty Operations</h3>
+      <ul>
+        <li><strong>Faculty Review Tracking</strong>: End-to-end tracking of the OHSU annual review: faculty submissions, dossier and CV, Dean feedback, supervisor meeting and sign-off, and final signatures, visible on the faculty profile as it happens.</li>
+        <li><strong>Committee Tracker &amp; Builder</strong>: Rules-based staffing for SPH committees, each with configurable membership requirements. Surfaces expiring terms, unplaced new faculty, member requests, and understaffed committees.</li>
+        <li><strong>Race &amp; Ethnicity</strong>: Race and ethnicity fields on faculty profiles, visible to administrators only.</li>
+        <li><strong>SharePoint Document Migration</strong>: Bulk import of existing SharePoint faculty documents into faculty profiles, linked to their current location. Access follows existing SharePoint permissions.</li>
+        <li><strong>PSU Adjunct Enhancements</strong>: Professional evaluations factored into contract type, and additional years of historical teaching data to reduce manual entry of assignment rights.</li>
+        <li><strong>Published Research Tracker</strong>: Tracking faculty publications.</li>
+      </ul>
+    </section>
+
+    <section class="rm-card" aria-labelledby="rm-curr">
+      <h3 id="rm-curr">Curriculum &amp; Programs</h3>
+      <ul>
+        <li><strong>Objectives &amp; Competencies</strong>: Course objectives mapped to syllabi and assessments, then CEPH and SPH competencies mapped across programs and courses.</li>
+        <li><strong>Syllabus Tracking</strong>: Tracking syllabi for each course.</li>
+        <li><strong>Course Book Tracking</strong>: Tracking books and required materials for each course.</li>
+        <li><strong>Curricular Change History</strong>: Reports from past curricular change seasons, change history on course and program pages, and approved changes updating the catalog.</li>
+      </ul>
+    </section>
+
+    <section class="rm-card" aria-labelledby="rm-sched">
+      <h3 id="rm-sched">Scheduling</h3>
+      <ul>
+        <li><strong>Course Rooming</strong>: Room assignments for course offerings.</li>
+        <li><strong>Instructor Survey Tracking</strong>: Tracking instructor surveys alongside the schedule.</li>
+        <li><strong>Three or More Instructors</strong>: Support for offerings taught by more than two instructors.</li>
+        <li><strong>Student Schedule Builder</strong>: A planning tool for students to build their own course schedule, saved privately in their browser.</li>
+      </ul>
+    </section>
+  </div>
+
+  <p class="now" aria-hidden="true">You are here · December 2026</p>
+
+  <!-- ═════════════════════════ CHANGELOG ═════════════════════════
+       Newest first. Add new entries at the top of the current month.
+       Mark milestone entries with class="big". -->
+  <h2 class="part" id="history">History</h2>
+  <p class="part-note">What's been added, newest first. Bug fixes aren't listed.</p>
+
+  <section class="month" aria-labelledby="m-2026-12">
+    <h3 id="m-2026-12">December 2026</h3>
+    <ol class="log">
+      <li><time datetime="2026-12-16">Dec 16</time>
+        <ul class="items">
+          <li><span class="app">Curriculum</span>"Add row below" button in the side-by-side editor.</li>
+        </ul></li>
+      <li><time datetime="2026-12-10">Dec 10</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Practice experience (PE) and integrative project (IP) tags, with filtering.</li>
+          <li><span class="app">Scheduling</span>Filters in the faculty credit-hour report (CHTool).</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-12-08">Dec 8</time>
+        <ul class="items">
+          <li><span class="app">Curriculum</span><strong>Dual-degree curricular changes</strong>, with their own forms.</li>
+          <li><span class="app">Curriculum</span>Credit-total override in the side-by-side editor.</li>
+        </ul></li>
+    </ol>
+  </section>
+
+  <section class="month" aria-labelledby="m-2026-11">
+    <h3 id="m-2026-11">November 2026</h3>
+    <ol class="log">
+      <li><time datetime="2026-11-25">Nov 25</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Schedule change report brought back.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-11-24">Nov 24</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span><strong>Course capacity report.</strong></li>
+          <li><span class="app">Scheduling</span>Schedule filters can select more than one value at a time.</li>
+        </ul></li>
+      <li><time datetime="2026-11-19">Nov 19</time>
+        <ul class="items">
+          <li><span class="app">Curriculum</span>Clone an existing proposal, with a check for duplicate proposals.</li>
+          <li><span class="app">Curriculum</span>Flag for cross-listed courses that were left out of a change.</li>
+          <li><span class="app">Scheduling</span>Instructor emails included in the schedule CSV export.</li>
+        </ul></li>
+      <li><time datetime="2026-11-10">Nov 10</time>
+        <ul class="items">
+          <li><span class="app">Curriculum</span>Two new stages for the AY 2026-27 curricular change season.</li>
+          <li><span class="app">Curriculum</span>Withdrawn and on-hold changes are called out, with a "hide withdrawn" filter. Skipped steps stand out more in the tracker.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-11-05">Nov 5–9</time>
+        <ul class="items">
+          <li><span class="app">Platform</span><strong>Accessibility improvements</strong>: skip links on every page, keyboard-friendly tabs, and accessible tooltips and icons.</li>
+        </ul></li>
+      <li><time datetime="2026-11-02">Nov 2</time>
+        <ul class="items">
+          <li><span class="app">Platform</span>Names in the faculty, program and curriculum lists are now real links: reachable by keyboard, and able to open in a new tab.</li>
+          <li><span class="app">Scheduling</span>Grading options can be set for each offering.</li>
+          <li><span class="app">Scheduling</span>Schedule editors can see instructor emails.</li>
+        </ul></li>
+    </ol>
+  </section>
+
+  <section class="month" aria-labelledby="m-2026-10">
+    <h3 id="m-2026-10">October 2026</h3>
+    <ol class="log">
+      <li><time datetime="2026-10-20">Oct 20</time>
+        <ul class="items">
+          <li><span class="app">Faculty</span>Reporting in the faculty directory.</li>
+        </ul></li>
+      <li><time datetime="2026-10-16">Oct 16</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>More detail in scheduling reports.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-10-14">Oct 14</time>
+        <ul class="items">
+          <li><span class="app">Curriculum</span><strong>Stage progress report</strong> for curricular changes.</li>
+          <li><span class="app">Faculty</span>Evaluation fields and a review-eligibility override in PSU adjunct tracking.</li>
+        </ul></li>
+      <li><time datetime="2026-10-09">Oct 9</time>
+        <ul class="items">
+          <li><span class="app">Platform</span>ConvergeSPH moves to its own address, converge.ohsu-psu-sph.org.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-10-01">Oct 1</time>
+        <ul class="items">
+          <li><span class="app">Faculty</span><span class="app">Scheduling</span><strong>PSU adjunct tracking</strong> for administrators: appointment order, contract type, review eligibility and assignment rights.</li>
+        </ul></li>
+    </ol>
+  </section>
+
+  <section class="month" aria-labelledby="m-2026-09">
+    <h3 id="m-2026-09">September 2026</h3>
+    <ol class="log">
+      <li><time datetime="2026-09-30">Sep 30</time>
+        <ul class="items">
+          <li><span class="app">Curriculum</span>OHSU forms available for PSU course changes.</li>
+        </ul></li>
+      <li><time datetime="2026-09-29">Sep 29</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Annual FTE reporting in CHTool, with updated FTE rules and a PSU staff category.</li>
+        </ul></li>
+      <li><time datetime="2026-09-28">Sep 28</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Annual CEPH credit reporting.</li>
+          <li><span class="app">Curriculum</span>Updated for the new OHSU curricular change forms.</li>
+        </ul></li>
+      <li><time datetime="2026-09-25">Sep 25</time>
+        <ul class="items">
+          <li><span class="app">Curriculum</span>Curricular change reports (CCRs) that follow OHSU's templates, with an editable Word export.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-09-24">Sep 24</time>
+        <ul class="items">
+          <li><span class="app">Curriculum</span><strong>Curricular change tracking launches</strong> (early version).</li>
+          <li><span class="app">Platform</span><strong>New public landing page.</strong></li>
+        </ul></li>
+      <li><time datetime="2026-09-22">Sep 21–22</time>
+        <ul class="items">
+          <li><span class="app">Faculty</span>Export the email addresses of a filtered faculty list.</li>
+          <li><span class="app">Scheduling</span>Default filter on the Schedule page.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-09-09">Sep 9–10</time>
+        <ul class="items">
+          <li><span class="app">Programs</span><strong>Programs launches</strong>: a page for each degree program, with required, elective and culminating-experience courses.</li>
+          <li><span class="app">Programs</span>Course prerequisites, including AND/OR groups and custom notes.</li>
+        </ul></li>
+      <li><time datetime="2026-09-02">Sep 2</time>
+        <ul class="items">
+          <li><span class="app">Faculty</span>End dates on faculty profiles.</li>
+        </ul></li>
+    </ol>
+  </section>
+
+  <section class="month" aria-labelledby="m-2026-08">
+    <h3 id="m-2026-08">August 2026</h3>
+    <ol class="log">
+      <li><time datetime="2026-08-25">Aug 25</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Enrollment counts are shown only to signed-in users.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-08-24">Aug 24</time>
+        <ul class="items">
+          <li><span class="app">Faculty</span><strong>Faculty documents</strong>: categorized links to faculty records, for signed-in users only.</li>
+        </ul></li>
+      <li><time datetime="2026-08-14">Aug 14</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Each offering shows its learning management system.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-08-06">Aug 6</time>
+        <ul class="items">
+          <li><span class="app">Platform</span><strong>Dark mode.</strong></li>
+        </ul></li>
+      <li><time datetime="2026-08-05">Aug 5</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Course view and section numbers.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-08-03">Aug 3–4</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span><strong>Term draft builder</strong>: produces the term schedule spreadsheet, with its formatting and highlights.</li>
+        </ul></li>
+    </ol>
+  </section>
+
+  <section class="month" aria-labelledby="m-2026-07">
+    <h3 id="m-2026-07">July 2026</h3>
+    <ol class="log">
+      <li><time datetime="2026-07-29">Jul 29</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Restrictions and priorities flag. Brightspace and Canvas icons. GR/UG filter on the On-Campus view. Option to include previous years.</li>
+        </ul></li>
+      <li><time datetime="2026-07-27">Jul 27</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Course fee field. Unpublished offerings are hidden from the public.</li>
+        </ul></li>
+      <li><time datetime="2026-07-23">Jul 23</time>
+        <ul class="items">
+          <li><span class="app">Platform</span>Sign-in limited to approved email addresses.</li>
+          <li><span class="app">Scheduling</span>OHSU CRN field. Course numbers in CHTool. Internal notes hidden from the public.</li>
+        </ul></li>
+      <li><time datetime="2026-07-20">Jul 20–21</time>
+        <ul class="items">
+          <li><span class="app">Faculty</span>Fuller profiles: Awards &amp; Honors, Research &amp; Publications with links, Education, Fellowships &amp; Residencies, pronouns, a second email, and controls over what's published.</li>
+          <li><span class="app">Scheduling</span>More filters in the course catalog.</li>
+        </ul></li>
+      <li><time datetime="2026-07-16">Jul 16</time>
+        <ul class="items">
+          <li><span class="app">Faculty</span>Faculty bios and website profile editing.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-07-13">Jul 13</time>
+        <ul class="items">
+          <li><span class="app">Faculty</span><strong>Faculty directory launches</strong>, linked to the schedule.</li>
+          <li><span class="app">Scheduling</span><strong>Multiple academic years</strong> in the schedule.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-07-09">Jul 9</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span><strong>Undo, change log and change report.</strong></li>
+          <li><span class="app">Scheduling</span>On-Campus report, and more than one CRN per offering.</li>
+        </ul></li>
+      <li><time datetime="2026-07-08">Jul 8</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>CRN and no-print fields, plus new filters and icons.</li>
+        </ul></li>
+    </ol>
+  </section>
+
+  <section class="month" aria-labelledby="m-2026-06">
+    <h3 id="m-2026-06">April–June 2026</h3>
+    <ol class="log">
+      <li class="big"><time datetime="2026-06-25">Jun 25</time>
+        <ul class="items">
+          <li><span class="app">Platform</span><strong>Moved to a shared live database</strong>, so edits save immediately for everyone.</li>
+        </ul></li>
+      <li><time datetime="2026-06-18">Jun 18</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>GR/UG filter on the Schedule page.</li>
+        </ul></li>
+      <li><time datetime="2026-05-28">May 28</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span>Sync button, stay-signed-in option, summer part-of-term options, and admin notes on hover.</li>
+        </ul></li>
+      <li class="big"><time datetime="2026-04-30">Apr 30</time>
+        <ul class="items">
+          <li><span class="app">Scheduling</span><strong>First version of the course scheduling app.</strong></li>
+        </ul></li>
+    </ol>
+  </section>
+
+  <p class="foot">Last updated <time datetime="2026-12-16">December 16, 2026</time>.
+    Questions or feature requests? Contact <a href="mailto:whitetim@pdx.edu">whitetim@pdx.edu</a>.</p>
+</main>
+
+<script>
+'use strict';
+(function(){
+  const btn=document.getElementById('btn-theme');
+  function apply(t){
+    document.documentElement.setAttribute('data-theme',t);
+    btn.textContent=t==='dark'?'☀️':'🌙';
+    const lbl='Switch to '+(t==='dark'?'light':'dark')+' mode';
+    btn.title=lbl;btn.setAttribute('aria-label',lbl);
+  }
+  apply(document.documentElement.getAttribute('data-theme')||'light');
+  btn.addEventListener('click',()=>{
+    const next=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';
+    try{localStorage.setItem('sph-theme',next);}catch(e){}
+    apply(next);
+  });
+})();
+</script>
+</body>
+</html>
