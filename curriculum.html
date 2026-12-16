@@ -306,6 +306,22 @@ table.ccr-sbs select.st-in{width:86px}
 table.ccr-sbs select.rse-in{width:96px}
 table.ccr-sbs tfoot td{font-weight:700;background:var(--surface-2);font-variant-numeric:tabular-nums}
 .sbs-add{margin-top:8px}
+/* Side-by-side import preview / catalog compare */
+table.sbs-imp{width:100%;border:1px solid var(--rowline);border-radius:6px}
+table.sbs-imp th{position:static;font-size:10px;padding:6px;text-transform:none;letter-spacing:0;white-space:normal}
+table.sbs-imp td{padding:3px 6px;font-size:12px;vertical-align:top}
+table.sbs-imp td.rn{color:var(--dgray);white-space:nowrap;font-variant-numeric:tabular-nums}
+table.sbs-imp tr.txt td{font-style:italic;color:var(--dgray)}
+table.sbs-imp tr.fl td,table.sbs-imp tr.fl-note td{background:var(--ltgold)}
+table.sbs-imp tr.fl-note td{color:var(--txgold);font-size:11.5px;padding-top:0}
+table.sbs-imp td.ok{color:var(--txgrn)}
+table.sbs-imp td.ne{color:var(--txgold);font-weight:700}
+table.sbs-imp.sbs-small{width:auto;min-width:60%;margin-bottom:6px}
+.sbs-flagged{color:var(--txgold)}
+.sbs-note{font-size:11.5px;color:var(--dgray);margin:4px 0 8px}
+.sbs-h4{font-size:13px;color:var(--navytx);margin:18px 0 6px}
+.sbs-h5{font-size:12px;color:var(--navytx);margin:12px 0 4px}
+.sbs-cmp-sum{margin:0 0 8px 18px;font-size:12.5px}
 /* Financial Prospectus grid (OHSU dual degree/certificate) */
 table.ccr-fin{width:100%;border:1px solid var(--rowline);border-radius:6px}
 table.ccr-fin th{position:static;font-size:10.5px;padding:6px;text-transform:none;letter-spacing:0;white-space:normal}
@@ -932,6 +948,19 @@ document.addEventListener('click',function(e){
     </div>
   </div>
 </div>
+
+<!-- ── SIDE-BY-SIDE IMPORT / CATALOG COMPARE ──────────────────── -->
+<div class="mo" id="mo-sbs">
+  <div class="mc xl">
+    <div class="mh"><h3 id="sbs-title">Side-by-side</h3><button class="x" data-close="mo-sbs" aria-label="Close">×</button></div>
+    <div class="mb" id="sbs-body"></div>
+    <div class="mf">
+      <button class="btn" data-close="mo-sbs">Close</button>
+      <button class="btn btn-p" id="btn-sbs-fill" hidden>Fill the side-by-side</button>
+    </div>
+  </div>
+</div>
+<input type="file" id="sbs-file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden aria-hidden="true" tabindex="-1">
 
 <!-- ── CONFIRM MODAL ─────────────────────────────────────────── -->
 <div class="mo" id="mo-cfm">
@@ -3071,7 +3100,281 @@ function sbsHTML(f,rows,dis,ov){
       <td class="acts-c">${acts(i)}</td></tr>`).join('')
       ||`<tr><td colspan="10" class="empty-row">No rows. ${dis?'':'Use “+ Add row”, or “Start from catalog” to copy the program’s courses.'}</td></tr>`}</tbody>
     <tfoot><tr><td colspan="2">Total credits</td><td data-sbs-tot="o">${sbsTotCell(k,'o',t.o,ov.o,dis)}</td><td colspan="2"></td><td class="div">Total credits</td><td data-sbs-tot="p">${sbsTotCell(k,'p',t.p,ov.p,dis)}</td><td colspan="3"></td></tr></tfoot>
-  </table></div>${dis?'':`<div class="sbs-add acts"><button type="button" class="btn btn-s" data-sbs-add="${k}">+ Add row</button><button type="button" class="btn btn-s" data-sbs-reset="${k}">Start from catalog</button></div>`}`;
+  </table></div><div class="sbs-add acts">${dis?'':`<button type="button" class="btn btn-s" data-sbs-add="${k}">+ Add row</button><button type="button" class="btn btn-s" data-sbs-reset="${k}">Start from catalog</button><button type="button" class="btn btn-s" data-sbs-imp="${k}" title="Fill this table from a side-by-side Excel file (OHSU template). You’ll see a preview first.">⬆ Import from Excel</button>`}<button type="button" class="btn btn-s" data-sbs-cmp="${k}" title="Check the Original side against this program’s courses in the catalog">Compare with catalog</button></div>`;
+}
+/* ── Side-by-side: import from Excel ──
+   Reads OHSU's Curriculum Side-by-side template (Original / Revised blocks,
+   "Course #/Name" headers on row 1–8) with ExcelJS. Any sheet with two
+   "Course #/Name" headers is offered; the author's own extra tabs
+   (Components, Comparison, …) don't have them and are skipped. Everything is
+   shown in a preview before it replaces the table; flags point at rows worth
+   a second look, they never block the import. */
+function sbsXVal(cell,ws,depth){
+  let v=cell?cell.value:null;
+  if(v==null)return null;
+  if(typeof v!=='object')return v;
+  if(v instanceof Date)return v.toLocaleDateString();
+  if(Array.isArray(v.richText))return v.richText.map(t=>t.text).join('');
+  if(v.text!=null&&v.hyperlink!=null)return typeof v.text==='object'&&v.text.richText?v.text.richText.map(t=>t.text).join(''):v.text;
+  if(v.error)return null;
+  if('formula' in v||'sharedFormula' in v){
+    if(v.result!=null&&typeof v.result!=='object')return v.result;
+    if(v.result&&v.result.error)return null;
+    return v.formula&&ws?sbsXEval(v.formula,ws,(depth||0)+1):null;
+  }
+  return null;
+}
+// Files saved by Excel carry each formula's last result. For one that doesn't,
+// work out plain arithmetic, cell references and SUM(range); anything else → blank.
+function sbsXEval(f,ws,depth){
+  if(depth>8)return null;
+  const num=ref=>{
+    const m=ref.replace(/\$/g,'').match(/^([A-Z]{1,3})(\d+)$/);if(!m)return 0;
+    const x=Number(sbsXVal(ws.getCell(m[1]+m[2]),ws,depth));return isFinite(x)?x:0;
+  };
+  let s=String(f).toUpperCase();
+  s=s.replace(/SUM\(\s*\$?([A-Z]{1,3})\$?(\d+)\s*:\s*\$?([A-Z]{1,3})\$?(\d+)\s*\)/g,(_,c1,r1,c2,r2)=>{
+    const col=c=>[...c].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0);
+    let t=0;for(let r=Math.min(+r1,+r2);r<=Math.max(+r1,+r2);r++)
+      for(let c=Math.min(col(c1),col(c2));c<=Math.max(col(c1),col(c2));c++){const x=Number(sbsXVal(ws.getCell(r,c),ws,depth));if(isFinite(x))t+=x;}
+    return '('+t+')';
+  });
+  s=s.replace(/\$?[A-Z]{1,3}\$?\d+/g,ref=>'('+num(ref)+')');
+  if(!/^[\d.+\-*/() ]+$/.test(s))return null;
+  try{const x=Function('"use strict";return ('+s+')')();return isFinite(x)?x:null;}catch(e){return null;}
+}
+function sbsXText(cell,ws){
+  // A merged block's value lives in its top-left cell; the others read as blank.
+  if(cell&&cell.isMerged&&cell.master&&cell.master.address!==cell.address)return '';
+  const v=sbsXVal(cell,ws);
+  if(v==null)return '';
+  if(typeof v==='number')return String(Math.round(v*100)/100);
+  return String(v).replace(/\s+/g,' ').trim();
+}
+function sbsStatusWord(t){
+  const s=String(t||'').trim().toLowerCase();
+  if(/^(same|no change|unchanged)$/.test(s))return 'Same';
+  if(/^(add|added|new)$/.test(s))return 'Add';
+  if(/^(revise|revised|revision|change|changed|modify|modified)$/.test(s))return 'Revise';
+  if(/^(delete|deleted|drop|dropped|remove|removed)$/.test(s))return 'Delete';
+  return null;
+}
+function sbsRseWord(t){
+  const s=String(t||'').trim().toLowerCase();
+  return /^req/.test(s)?'Required':/^sel/.test(s)?'Selective':/^elec/.test(s)?'Elective':null;
+}
+// → {hdr, st, sides:[{c,cr,t,rse,end}]} or null when the sheet isn't a side-by-side.
+function sbsXLayout(ws){
+  const maxC=Math.min(ws.columnCount||30,40);
+  for(let r=1;r<=Math.min(8,ws.rowCount);r++){
+    const txt=c=>sbsXText(ws.getCell(r,c),ws).toLowerCase();
+    const cc=[];for(let c=1;c<=maxC;c++)if(/course\s*#|course.*name/.test(txt(c)))cc.push(c);
+    if(cc.length<2)continue;
+    const sides=cc.slice(0,2).map((c,i)=>{
+      const end=i===0?cc[1]-1:Math.min(maxC,c+6),s={c,cr:null,t:null,rse:null,end};
+      for(let x=c+1;x<=end;x++){const h=txt(x);
+        if(s.cr==null&&/credit/.test(h))s.cr=x;
+        else if(s.t==null&&/times/.test(h))s.t=x;
+        else if(s.rse==null&&/required|selective|elective/.test(h))s.rse=x;}
+      if(s.cr==null)s.cr=c+1;if(s.t==null)s.t=c+2;if(s.rse==null)s.rse=c+4;
+      s.end=Math.min(end,s.rse);
+      return s;
+    });
+    let st=null;for(let c=1;c<cc[0];c++)if(/same|add|revise|delete/.test(txt(c))){st=c;break;}
+    if(st==null&&cc[0]>1)st=cc[0]-1;
+    return {hdr:r,st,sides};
+  }
+  return null;
+}
+// Read one sheet → {rows, tot:{o,p}, flagged}
+function sbsXParse(ws,L){
+  const rows=[],tot={o:null,p:null};
+  const T=(r,c)=>c?sbsXText(ws.getCell(r,c),ws):'';
+  const lastNum=(r,s)=>{let n=null;for(let c=s.c+1;c<=s.end;c++){const cl=ws.getCell(r,c);if(cl.isMerged&&cl.master&&cl.master.address!==cl.address)continue;const v=sbsXVal(cl,ws);const x=typeof v==='number'?v:(/^\s*\d+(\.\d+)?\s*$/.test(String(v??''))?Number(v):NaN);if(isFinite(x))n=x;}return n;};
+  const [O,P]=L.sides;
+  for(let r=L.hdr+1;r<=ws.rowCount;r++){
+    const st=T(r,L.st),oc=T(r,O.c),pc=T(r,P.c);
+    if(/^total credits?:?$/i.test(oc)||/^total credits?:?$/i.test(pc)){
+      tot.o=lastNum(r,O);tot.p=lastNum(r,P);break;
+    }
+    const row={os:'',oc,ocr:T(r,O.cr),ot:T(r,O.t),orse:'',ps:'',pc,pcr:T(r,P.cr),pt:T(r,P.t),prse:'',_r:r,_flags:[],_text:false};
+    const oR=T(r,O.rse),pR=T(r,P.rse);
+    if(!st&&!oc&&!pc&&!row.ocr&&!row.pcr&&!oR&&!pR)continue;
+    const word=sbsStatusWord(st);
+    // Headings and instruction lines: no status word and no credits on either side.
+    if(!word&&isBlank(row.ocr)&&isBlank(row.pcr)){
+      if(st&&!oc)row.oc=st;
+      else if(st)row._flags.push(`Status “${st}” not recognized`);
+      row._text=true;row.ot=row.pt='';rows.push(row);continue;
+    }
+    [['orse',oR],['prse',pR]].forEach(([k,v])=>{if(!v)return;const w=sbsRseWord(v);if(w)row[k]=w;else row._flags.push(`“${v}” isn’t Required, Selective or Elective`);});
+    if(word)row.os=row.ps=word;
+    else{
+      if(st)row._flags.push(`Status “${st}” not recognized`);
+      const g=oc&&!pc?'Delete':pc&&!oc?'Add':sbsSidesSame(row)?'Same':'Revise';
+      row.os=row.ps=g;row._flags.push(`No status in the file — guessed ${g}`);
+    }
+    if(word==='Same'&&oc&&pc&&!sbsSidesSame(row))row._flags.push('Marked Same, but the two sides differ');
+    if(word==='Add'&&oc)row._flags.push('Marked Add, but the Original side is filled in');
+    if(word==='Delete'&&pc)row._flags.push('Marked Delete, but the Revised side is filled in');
+    rows.push(row);
+  }
+  return {rows,tot,flagged:rows.filter(x=>x._flags.length).length};
+}
+function sbsSidesSame(x){
+  const n=v=>String(v??'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  return n(x.oc)===n(x.pc)&&n(x.ocr)===n(x.pcr)&&n(x.ot)===n(x.pt)&&n(x.orse)===n(x.prse);
+}
+// Section headings like "Core (36 credits)" or "(18-22 credits)" vs what the rows under them add up to.
+function sbsSectionCheck(rows){
+  const out=[];
+  [['o','oc','ocr','Add','Original'],['p','pc','pcr','Delete','Revised']].forEach(([s,c,cr,skip,lab])=>{
+    let cur=null;
+    rows.forEach(x=>{
+      const t=String(x[c]||''),m=t.match(/(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*credits?/i);
+      if(isBlank(x[cr])&&m&&!sbsCodes(t).size){
+        cur={side:lab,head:t,lo:Number(m[1]),hi:Number(m[2]||m[1]),sum:0};out.push(cur);return;
+      }
+      if(cur&&!isBlank(x[c])&&sbsSt(x)!==skip){
+        const k=String(x[cr]).match(/\d+(?:\.\d+)?/),t=String(x[s+'t']??'').match(/\d+(?:\.\d+)?/);
+        if(k)cur.sum+=Number(k[0])*(t?Number(t[0]):1);   // credits × times taken, as in the template's total column
+      }
+    });
+  });
+  return out.map(x=>({...x,ok:x.sum>=x.lo&&x.sum<=x.hi}));
+}
+// Course codes in a label: "PHE 512/612 Topics" → {PHE 512, PHE 612}
+function sbsCodes(t){
+  const out=new Set(),re=/\b([A-Z]{2,5})\s*-?\s*(\d{3}[A-Z]?(?:\s*\/\s*\d{3}[A-Z]?)*)\b/g;let m;
+  while((m=re.exec(String(t||''))))m[2].split('/').forEach(n=>out.add(m[1]+' '+n.trim()));
+  return out;
+}
+// Original side of a side-by-side vs the program's courses in the catalog.
+function sbsCatalogDiff(rows,cat){
+  const orig=rows.filter(x=>!isBlank(x.oc)&&sbsSt(x)!=='Add'),used=new Set();
+  const res={both:[],fileOnly:[],catOnly:[],noCode:0};
+  const num=v=>{const m=String(v??'').match(/\d+(?:\.\d+)?/);return m?Number(m[0]):null;};
+  orig.forEach(x=>{
+    const codes=sbsCodes(x.oc);
+    if(!codes.size){if(!isBlank(x.ocr))res.noCode++;return;}
+    // Prefer a catalog row not matched yet; a slash-listed course (PHE 510/610)
+    // can match two rows in the file.
+    const hit=(c)=>[...sbsCodes(c.oc)].some(k=>codes.has(k));
+    let j=cat.findIndex((c,i)=>!used.has(i)&&hit(c));if(j<0)j=cat.findIndex(hit);
+    if(j<0){res.fileOnly.push(x);return;}
+    used.add(j);const c=cat[j],d=[];
+    if(num(x.ocr)!==num(c.ocr)&&!(isBlank(x.ocr)&&isBlank(c.ocr)))d.push(`credits ${x.ocr||'—'} here, ${c.ocr||'—'} in catalog`);
+    if(x.orse&&c.orse&&x.orse!==c.orse)d.push(`${x.orse} here, ${c.orse} in catalog`);
+    res.both.push({x,c,d});
+  });
+  res.catOnly=cat.filter((c,i)=>!used.has(i));
+  return res;
+}
+/* ── Side-by-side: import preview, compare with catalog ── */
+let SBS_IMP=null;   // {fk, k, file, sheets:[{name,P}], sel}
+function sbsSeedFor(k){let sf=null;eachField(crForms[crTab],g=>{if(g.key===k)sf=g;});return (sf&&sf.seed)||'program.sbs';}
+function sbsCatalogRows(k){const r=ITEM_BY_ID[crItemId];if(!r)return [];const v=ccrCtx(r,sbsSeedFor(k));return Array.isArray(v)?v:[];}
+function sbsCatalogName(k){
+  const r=ITEM_BY_ID[crItemId];if(!r)return 'the program';
+  if(sbsSeedFor(k)==='partner.sbs'){const t=partnerOf(r);return t?t.title:'the second program';}
+  return ccrCtx(r,'program.title')||itemProgramLabel(r)||'the program';
+}
+function sbsImportStart(k){
+  const d=crForms[crTab];if(!d)return;
+  SBS_IMP={fk:d.form_key,k};
+  const f=$('sbs-file');f.value='';f.click();
+}
+async function sbsImportFile(file){
+  if(!file||!SBS_IMP)return;
+  SBS_IMP.file=file.name;SBS_IMP.sheets=[];SBS_IMP.sel=0;
+  $('sbs-title').textContent='Import side-by-side from Excel';
+  $('btn-sbs-fill').hidden=true;
+  $('sbs-body').innerHTML=`<p class="muted">Reading ${esc(file.name)}…</p>`;
+  openM('mo-sbs');
+  try{
+    const X=await loadExcelJS(),wb=new X.Workbook();
+    await wb.xlsx.load(await file.arrayBuffer());
+    wb.worksheets.forEach(ws=>{const L=sbsXLayout(ws);if(L)SBS_IMP.sheets.push({name:ws.name,P:sbsXParse(ws,L)});});
+    if(!SBS_IMP.sheets.length){
+      $('sbs-body').innerHTML=`<p>No side-by-side found in <b>${esc(file.name)}</b>.</p><p class="sbs-note">Converge looks for a sheet laid out like OHSU’s Curriculum Side-by-side template: two “Course #/Name” headings near the top, Original on the left and Revised on the right.</p>`;
+      return;
+    }
+    // A dual degree's second table: default to the file's second side-by-side sheet.
+    if(SBS_IMP.k==='sbs2'&&SBS_IMP.sheets.length>1)SBS_IMP.sel=1;
+    sbsImportRender();
+  }catch(e){
+    const why=/zip|central directory/i.test(String(e.message||e))?'it isn’t an .xlsx workbook':(e.message||e);
+    $('sbs-body').innerHTML=`<p>⚠ Couldn’t read <b>${esc(file.name)}</b>: ${esc(why)}.</p><p class="sbs-note">If it’s an older .xls file, open it in Excel, save it as an Excel Workbook (.xlsx), and import that.</p>`;
+  }
+}
+function sbsImportRender(){
+  const S=SBS_IMP,sh=S.sheets[S.sel],P=sh.P,rows=P.rows;
+  const w=crWork[S.fk]||{},have=Array.isArray(w[S.k])?w[S.k].length:0;
+  const calc=sbsTotals(rows),nT=rows.filter(x=>x._text).length,nC=rows.length-nT;
+  let h='';
+  if(S.sheets.length>1)h+=`<p><label for="sbs-sheet"><b>Sheet</b></label> <select id="sbs-sheet">${S.sheets.map((s,i)=>`<option value="${i}"${i===S.sel?' selected':''}>${esc(s.name)}</option>`).join('')}</select> <span class="sbs-note">This file has ${S.sheets.length} side-by-side sheets (one per degree, usually).</span></p>`;
+  h+=`<p>${esc(S.file)} · “${esc(sh.name)}”: <b>${nC}</b> course row${nC===1?'':'s'} and <b>${nT}</b> heading or note row${nT===1?'':'s'}. `+
+    (P.flagged?`<b class="sbs-flagged">⚑ ${P.flagged} row${P.flagged===1?'':'s'} flagged</b> for a second look (highlighted below). Flags don’t stop the import.`:'Nothing flagged.')+`</p>`;
+  const ft=v=>v==null?'—':esc(String(v));
+  const keep=(P.tot.o!=null&&String(P.tot.o)!==String(calc.o))||(P.tot.p!=null&&String(P.tot.p)!==String(calc.p));
+  h+=`<p class="sbs-note">Total credits in the file: Original ${ft(P.tot.o)}, Revised ${ft(P.tot.p)}. Adding up the course rows gives ${calc.o} and ${calc.p}${keep?'; the file’s totals come in as typed-in totals, which you can clear on the table to use the calculation':''}.</p>`;
+  const cells=(x,s)=>{const c=s==='o'?['oc','ocr','ot','orse']:['pc','pcr','pt','prse'];return c.map((k,i)=>`<td${i===0?' class="'+(s==='p'?'div ':'')+'nm"':''}>${esc(x[k]||'')}</td>`).join('');};
+  h+=`<div class="ccr-sbs-wrap"><table class="ccr-sbs sbs-imp"><thead>
+    <tr><th rowspan="2">File row</th><th rowspan="2">Same, Add, Revise, Delete</th><th colspan="4" class="grp">Original</th><th colspan="4" class="grp div">Revised</th></tr>
+    <tr><th>Course #/Name</th><th>Credits</th><th>Times</th><th>Req/Sel/Elec</th><th class="div">Course #/Name</th><th>Credits</th><th>Times</th><th>Req/Sel/Elec</th></tr></thead><tbody>`+
+    rows.map(x=>{
+      const fl=x._flags.length;
+      return `<tr class="${x._text?'txt':''}${fl?' fl':''}"><td class="rn">${fl?'⚑ ':''}${x._r}</td><td>${esc(x._text?'':sbsSt(x))}</td>${cells(x,'o')}${cells(x,'p')}</tr>`+
+        (fl?`<tr class="fl-note"><td></td><td colspan="9">${x._flags.map(esc).join(' · ')}</td></tr>`:'');
+    }).join('')+`</tbody></table></div>`;
+  const sec=sbsSectionCheck(rows);
+  if(sec.length){
+    h+=`<h4 class="sbs-h4">Section headings vs. the rows under them</h4>
+      <p class="sbs-note">Credits × times taken for each course row until the next heading. Lists of selectives or electives add up every option, so those will usually run over.</p>
+      <table class="sbs-imp sbs-small"><thead><tr><th>Side</th><th>Heading</th><th>Heading says</th><th>Rows add up to</th><th><span class="sr-only">Match</span></th></tr></thead><tbody>`+
+      sec.map(s=>`<tr><td>${s.side}</td><td>${esc(s.head)}</td><td>${s.lo===s.hi?s.lo:s.lo+'–'+s.hi}</td><td>${Math.round(s.sum*100)/100}</td><td class="${s.ok?'ok':'ne'}">${s.ok?'✓ matches':'≠ differs'}</td></tr>`).join('')+`</tbody></table>`;
+  }
+  h+=`<h4 class="sbs-h4">Original side vs. the Converge catalog (${esc(sbsCatalogName(S.k))})</h4>`+sbsCompareHTML(rows,sbsCatalogRows(S.k));
+  $('sbs-body').innerHTML=h;
+  const b=$('btn-sbs-fill');b.hidden=false;
+  b.textContent=have?`Replace the ${have} current row${have===1?'':'s'} with these ${rows.length}`:`Fill the side-by-side (${rows.length} rows)`;
+}
+function sbsImportFill(){
+  const S=SBS_IMP;
+  if(!S||!S.sheets||!S.sheets.length||crReadOnly||!crItemId)return;
+  const P=S.sheets[S.sel].P,w=crWork[S.fk]=crWork[S.fk]||{};
+  w[S.k]=P.rows.map(x=>{const o={};SBS_COLS.forEach(c=>{o[c]=x[c]??'';});return o;});
+  const calc=sbsTotals(w[S.k]),ov={},tk=sbsTotKey(S.k);
+  if(P.tot.o!=null&&String(P.tot.o)!==String(calc.o))ov.o=String(P.tot.o);
+  if(P.tot.p!=null&&String(P.tot.p)!==String(calc.p))ov.p=String(P.tot.p);
+  if(Object.keys(ov).length)w[tk]=ov;else delete w[tk];
+  const n=P.rows.length,file=S.file;
+  SBS_IMP=null;closeM('mo-sbs');markDirty();
+  if(crForms[crTab]&&crForms[crTab].form_key===S.fk)reRenderBody();
+  setSS(`Imported ${n} rows from ${file}. Check them, then Save CCR.`);
+}
+function sbsCompareOpen(k){
+  const d=crForms[crTab];if(!d)return;
+  const w=crWork[d.form_key]||{},rows=Array.isArray(w[k])?w[k]:[];
+  SBS_IMP=null;
+  $('sbs-title').textContent='Compare with catalog';
+  $('btn-sbs-fill').hidden=true;
+  $('sbs-body').innerHTML=`<p class="sbs-note">The Original side of this side-by-side, matched by course number to ${esc(sbsCatalogName(k))}’s courses in the Converge catalog. Nothing here changes the table.</p>`+
+    (rows.length?sbsCompareHTML(rows,sbsCatalogRows(k)):'<p>The side-by-side has no rows yet.</p>');
+  openM('mo-sbs');
+}
+function sbsCompareHTML(rows,cat){
+  if(!cat.length)return '<p>No catalog courses are on file for this program, so there’s nothing to compare against.</p>';
+  const D=sbsCatalogDiff(rows,cat),diff=D.both.filter(b=>b.d.length);
+  const li=(n,t)=>`<li><b>${n}</b> ${t}</li>`;
+  let h=`<ul class="sbs-cmp-sum">${li(D.both.length,'matched'+(diff.length?`, <b>${diff.length}</b> with differences`:''))}${li(D.catOnly.length,'in the catalog but not on the Original side')}${li(D.fileOnly.length,'on the Original side but not in the catalog’s list for this program')}${D.noCode?`<li>${D.noCode} row${D.noCode===1?'':'s'} with credits but no course number (like “Methods Elective”) weren’t compared</li>`:''}</ul>`;
+  const tbl=(head,body)=>`<table class="sbs-imp sbs-small"><thead><tr>${head.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+  const one=x=>`<td>${esc(x.oc)}</td><td>${esc(x.ocr||'')}</td><td>${esc(x.orse||'')}</td>`;
+  if(diff.length)h+=`<h5 class="sbs-h5">Differences</h5>`+tbl(['Side-by-side','Catalog','What differs'],diff.map(b=>`<tr><td>${esc(b.x.oc)}</td><td>${esc(b.c.oc)}</td><td class="ne">${b.d.map(esc).join('; ')}</td></tr>`).join(''));
+  if(D.catOnly.length)h+=`<h5 class="sbs-h5">In the catalog, not on the Original side</h5>`+tbl(['Course','Credits','Req/Sel/Elec'],D.catOnly.map(x=>`<tr>${one(x)}</tr>`).join(''));
+  if(D.fileOnly.length)h+=`<h5 class="sbs-h5">On the Original side, not in the catalog for this program</h5><p class="sbs-note">Courses from outside SPH (PSY, SOC, USP…) usually land here because the catalog doesn’t list them for the program.</p>`+tbl(['Course','Credits','Req/Sel/Elec'],D.fileOnly.map(x=>`<tr>${one(x)}</tr>`).join(''));
+  if(!diff.length&&!D.catOnly.length&&!D.fileOnly.length)h+='<p>✓ The Original side and the catalog agree.</p>';
+  return h;
 }
 // Revision cards. Returns true when the event was theirs.
 function revOnInput(e,el,w){
@@ -3276,6 +3579,8 @@ function ccrOnClick(e){
   }
   const rm=e.target.closest('[data-sbs-rm]');
   if(rm){const k=rm.dataset.sbsk;if(Array.isArray(w[k])){w[k].splice(Number(rm.dataset.sbsRm),1);markDirty();reRenderBody();}return;}
+  const imp=e.target.closest('[data-sbs-imp]');
+  if(imp){sbsImportStart(imp.dataset.sbsImp);return;}
   const rs=e.target.closest('[data-sbs-reset]');
   if(rs){
     const k=rs.dataset.sbsReset,r=ITEM_BY_ID[crItemId];
@@ -4933,6 +5238,11 @@ function wire(){
   $('cr-body').addEventListener('input',ccrOnInput);
   $('cr-body').addEventListener('change',ccrOnInput);
   $('cr-body').addEventListener('click',ccrOnClick);
+  // Compare works on read-only CCRs too, so it isn't in ccrOnClick.
+  $('cr-body').addEventListener('click',e=>{const b=e.target.closest('[data-sbs-cmp]');if(b)sbsCompareOpen(b.dataset.sbsCmp);});
+  $('sbs-file').addEventListener('change',e=>{const f=e.target.files&&e.target.files[0];if(f)sbsImportFile(f);});
+  $('btn-sbs-fill').onclick=sbsImportFill;
+  $('sbs-body').addEventListener('change',e=>{if(e.target.id==='sbs-sheet'&&SBS_IMP){SBS_IMP.sel=Number(e.target.value);sbsImportRender();}});
   $('btn-cr-save').onclick=()=>saveCcr();
   $('btn-cr-cancel').onclick=closeCcr;
   $('cr-x').onclick=closeCcr;
