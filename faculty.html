@@ -602,6 +602,23 @@ document.addEventListener('click',function(e){
           <input id="fm-admin-detail" class="roledet" placeholder="Administrative role — e.g. Associate Dean" style="display:none">
         </div>
 
+        <!-- Race & ethnicity (faculty_race_ethnicity_v1.sql). Admin-only tables,
+             never on faculty, left out of snap() so never in faculty_change_log.
+             Race options come from the race_categories lookup table. -->
+        <div class="sect">Race &amp; Ethnicity <span class="hintr">🔒 faculty admin</span></div>
+        <div><label for="fm-hisp">Hispanic or Latino</label>
+          <select id="fm-hisp">
+            <option value="">Not recorded</option>
+            <option value="yes">Yes</option>
+            <option value="no">No</option>
+          </select></div>
+        <div></div>
+        <div class="full" role="group" aria-labelledby="fm-race-lbl">
+          <label id="fm-race-lbl">Race <span style="font-weight:400">— select all that apply</span></label>
+          <div class="catbox" id="fm-race"></div>
+          <div class="fhint">"Two or more races" and "Unknown" are worked out for reports, not chosen here. Not shown to the faculty member.</div>
+        </div>
+
         <div class="sect">Notes</div>
         <div class="full"><label>Special Notes</label><textarea id="fm-snotes"></textarea></div>
         <div class="full"><label>Notes</label><textarea id="fm-notes"></textarea></div>
@@ -1005,6 +1022,12 @@ let DOCS={};                        // faculty id → [faculty_documents row, �
                                      // separately once SELF_ID resolves — mirrors the
                                      // self-view admin-columns fetch just below.
 let CEPH={};                        // faculty id → ceph_flag  (ALL tiers, incl. anon)
+let RACE_CATS=null;                 // race_categories lookup rows (code, label, sort_order,
+                                     // is_active); null = table not there yet. ADMIN ONLY.
+let HISP={};                        // faculty id → true/false (faculty_demographics). ADMIN ONLY.
+let RACE={};                        // faculty id → [race codes] (faculty_race). ADMIN ONLY.
+                                     // Neither is ever fetched for other tiers (RLS refuses
+                                     // anyway) and neither goes into snap()/faculty_change_log.
 let ADJ={};                         // faculty id → faculty_psu_adjunct row. ADMIN ONLY —
                                      // never fetched for any other tier (RLS refuses it
                                      // anyway), including a PSU adjunct viewing themselves.
@@ -1226,8 +1249,23 @@ async function loadData(){
   // exception to the self-view carve-out. RLS (faculty_psu_adjunct_v1.sql,
   // faculty_psu_adjunct_rights_v1.sql) enforces the same thing at the DB.
   // Best-effort: if a table isn't there yet its values just read as missing.
-  ADJ={}; ADJ_RIGHTS=[];
+  ADJ={}; ADJ_RIGHTS=[]; RACE_CATS=null; HISP={}; RACE={};
   if(TIER==='admin'){
+    // Race & ethnicity — same admin-only rule as PSU adjunct tracking.
+    // Best-effort: before the SQL runs, RACE_CATS stays null and the profile
+    // card / edit form say the fields aren't set up yet.
+    try{
+      const[rcR,hR,rR]=await Promise.all([
+        paginate(()=>sb.from('race_categories').select('code,label,sort_order,is_active').order('sort_order')),
+        paginate(()=>sb.from('faculty_demographics').select('faculty_id,hispanic_latino')),
+        paginate(()=>sb.from('faculty_race').select('faculty_id,race_code'))
+      ]);
+      if(!rcR.error&&!hR.error&&!rR.error){
+        RACE_CATS=rcR.data||[];
+        (hR.data||[]).forEach(r=>{if(r.hispanic_latino!=null)HISP[r.faculty_id]=!!r.hispanic_latino;});
+        (rR.data||[]).forEach(r=>{(RACE[r.faculty_id]=RACE[r.faculty_id]||[]).push(r.race_code);});
+      }
+    }catch(e){}
     try{
       const[aR,rR]=await Promise.all([
         paginate(()=>sb.from('faculty_psu_adjunct').select('*')),
@@ -2836,6 +2874,8 @@ function renderProf(id){
       ${fld('Source Updated',f.source_updated)}
     </div></div>`;
 
+    h+=raceCardHTML(f);
+
     h+=docsCardHTML(f.id,true);
 
     if(N(f.special_notes)||N(f.notes)){
@@ -3091,6 +3131,7 @@ function openFM(id){
   setv('fm-adj-exp',f?(adjExpertise(f.id)||''):'');
   setv('fm-adj-pre14',f&&adjPre2014(f.id)!=null?adjPre2014(f.id):'');
   syncAdjModal();
+  fillRaceForm(f);
   openM('mo-fac');
 }
 /* Edit modal, PSU Adjunct pieces. Follows the PSUAdjunct checkbox live (not
@@ -3239,6 +3280,7 @@ async function saveFac(){
     if(!ok)return;
     if(!await syncCats(eid,before?before.categories:[],cats))return;
     if(!await saveAdjTracking(eid,cats))return;
+    if(!await saveRaceEth(eid))return;
     closeM('mo-fac');
     await reload();
     const after=snap(FAC.find(x=>String(x.id)===String(eid)));
@@ -3250,6 +3292,7 @@ async function saveFac(){
     if(error){setSS('⚠ Not added: '+error.message);return;}
     if(!await syncCats(data.id,[],cats))return;
     if(!await saveAdjTracking(data.id,cats))return;
+    if(!await saveRaceEth(data.id))return;
     closeM('mo-fac');
     await reload();
     const after=snap(FAC.find(x=>String(x.id)===String(data.id)));
@@ -3281,6 +3324,67 @@ async function saveAdjTracking(fid,cats){
   if(JSON.stringify(want)===JSON.stringify(have))return true;
   return await sbSave(sb.from('faculty_psu_adjunct').upsert(
     Object.assign({faculty_id:fid,updated_by:currentUserEmail},want),{onConflict:'faculty_id'}),null);
+}
+
+/* ─── RACE & ETHNICITY (admin only) ───────────────────────────
+   Hispanic or Latino yes/no, plus race as multi-select from the
+   race_categories lookup. "Two or more races" and "Unknown" are derived
+   (raceReportLabel here, faculty_race_ethnicity_report in the DB — same
+   rule), never stored. Deliberately NOT in snap(): these values stay out of
+   faculty_change_log and the change report. */
+const raceLabel=code=>{const c=(RACE_CATS||[]).find(x=>x.code===code);return c?c.label:code;};
+// Sorted by the lookup's order, so the card and the form always agree.
+function raceCodesOf(fid){
+  const ord=code=>{const c=(RACE_CATS||[]).find(x=>x.code===code);return c?c.sort_order:1e9;};
+  return (RACE[fid]||[]).slice().sort((a,b)=>ord(a)-ord(b));
+}
+// Federal/IPEDS reporting rule: Hispanic yes wins; 2+ races → Two or more;
+// 1 race → that race; nothing → Unknown.
+function raceReportLabel(fid){
+  if(HISP[fid]===true)return 'Hispanic or Latino';
+  const rc=raceCodesOf(fid);
+  if(rc.length>=2)return 'Two or more races';
+  if(rc.length===1)return raceLabel(rc[0]);
+  return 'Unknown';
+}
+function fillRaceForm(f){
+  const box=$('fm-race'), hs=$('fm-hisp');
+  if(RACE_CATS===null){
+    box.innerHTML='<span class="fhint">Not set up yet — run faculty_race_ethnicity_v1.sql.</span>';
+    hs.value=''; hs.disabled=true;
+    return;
+  }
+  hs.disabled=false;
+  const h=f?HISP[f.id]:undefined;
+  hs.value=h===true?'yes':h===false?'no':'';
+  const have=new Set(f?RACE[f.id]||[]:[]);
+  // Retired categories stay visible only on records that already have them.
+  box.innerHTML=RACE_CATS.filter(c=>c.is_active||have.has(c.code)).map(c=>
+    `<label><input type="checkbox" class="fm-race" value="${esc(c.code)}"${have.has(c.code)?' checked':''}> ${esc(c.label)}${c.is_active?'':' (retired)'}</label>`
+  ).join('');
+}
+/* One RPC call, so Hispanic and every race pick save (or fail) together.
+   Skipped when nothing changed, and when the SQL hasn't been run yet. */
+async function saveRaceEth(fid){
+  if(RACE_CATS===null)return true;
+  const hv=val('fm-hisp'), wantH=hv==='yes'?true:hv==='no'?false:null;
+  const wantR=[...document.querySelectorAll('#fm-race .fm-race:checked')].map(c=>c.value).sort();
+  const haveH=fid in HISP?HISP[fid]:null;
+  const haveR=(RACE[fid]||[]).slice().sort();
+  if(wantH===haveH&&JSON.stringify(wantR)===JSON.stringify(haveR))return true;
+  return await sbSave(sb.rpc('set_faculty_race_ethnicity',
+    {p_faculty_id:fid,p_hispanic:wantH,p_race_codes:wantR}),null);
+}
+function raceCardHTML(f){
+  const head=`<div class="card"><h3>Race &amp; Ethnicity <span class="lock">🔒 faculty admin</span></h3>`;
+  if(RACE_CATS===null)
+    return head+`<div class="gate">Not set up yet — run faculty_race_ethnicity_v1.sql.</div></div>`;
+  const h=HISP[f.id], rc=raceCodesOf(f.id);
+  return head+`<div class="grid">
+      ${fld('Reporting Category',raceReportLabel(f.id))}
+      ${fld('Hispanic or Latino',h===true?'Yes':h===false?'No':null)}
+      ${fld('Race',rc.length?rc.map(raceLabel).join(', '):null)}
+    </div></div>`;
 }
 
 /* ─── DOCUMENTS MODAL SAVE ─────────────────────────────────── */
@@ -3505,6 +3609,8 @@ async function savePM(){
 
 /* ─── AUDIT LOG (independent of the scheduling app's change_log) ── */
 function snap(f){
+  // Race & ethnicity (HISP / RACE) is deliberately absent, so it never lands
+  // in faculty_change_log's before/after JSON or the change report.
   if(!f)return null;
   const o={name:full(f)};
   Object.values(FM).forEach(col=>{o[col]=f[col]??null;});
@@ -4060,7 +4166,7 @@ function wire(){
 
 /* ─── BOOT ─────────────────────────────────────────────────── */
 (async function boot(){
-  console.log('%c[SPH faculty] build 2026-10-20a — expertise, pre-Fall 2014 credits, PSUFA report','color:#0a7');
+  console.log('%c[SPH faculty] build 2026-12-17a — race & ethnicity (admin only)','color:#0a7');
   wire();
   // A magic-link return lands here with tokens in the hash; the subscription
   // registered inside initSupabase() gives Supabase a beat to consume them
