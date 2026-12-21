@@ -1670,7 +1670,7 @@ const MS_KEY='sph_sched_filters_v1';
 const MS={};   // id -> {opts:[{v,l}], sel:Set}
 const _msStored=(()=>{try{return JSON.parse(localStorage.getItem(MS_KEY)||'{}')||{};}catch(e){return {};}})();
 function _msSave(){
-  const o={};Object.keys(MS).forEach(id=>{o[id]=[...MS[id].sel];});
+  const o={};Object.keys(MS).forEach(id=>{o[id]=_msIsAll(MS[id])?[]:[...MS[id].sel];});
   try{localStorage.setItem(MS_KEY,JSON.stringify(o));}catch(e){}
 }
 function _msState(id){
@@ -1744,7 +1744,12 @@ function msSetOptions(id,opts){
     _msLabel(id);
   }
 }
-const msVals=id=>[..._msState(id).sel];
+/* Every option checked reads "All …" on the button, so it must filter like
+   "All" too (an empty list). Returning the literal values instead hid any
+   offering whose value isn't an option: a blank modality on a just-added
+   offering, or a prefix (e.g. FYS) missing from the prefix list. */
+const _msIsAll=st=>st.opts.length>1&&st.opts.every(o=>st.sel.has(o.v));
+const msVals=id=>{const st=_msState(id);return _msIsAll(st)?[]:[...st.sel];};
 // Set the checked values (no change event — caller re-renders).
 function msSet(id,vals){
   const st=_msState(id);st.sel=new Set(vals||[]);_msSave();
