@@ -582,7 +582,7 @@ html[data-theme="dark"] .seg input:checked+span{color:#0E1626;font-weight:600}
   .pk-form>h4,.pk-sec{break-after:avoid}
   details.ccr-notes{display:none}
   .od{break-before:page;border:none;box-shadow:none;padding:0;margin:0}
-  .od.od-first{break-before:auto;margin-top:14px}
+  .pk-form{break-before:page;margin-top:0}   /* every form, PSU or OHSU, starts a new page */
   .od-a{background:#fff}
   html[data-theme="dark"]{--off-bg:#F1F5F9;--off-stripe:#CBD5E1}
   html[data-theme="dark"]{--sp-done:#2F855A;--sp-next:#2E75B6;--sp-dec:#DC2626;--sp-todo:#CBD5E1;--sp-ontx:#FFFFFF}
@@ -3842,7 +3842,6 @@ function pkItemHTML(r,showBlank,plan){
   if(r.description)h+=`<div class="pk-block"><h4>Summary</h4><p>${esc(r.description)}</p></div>`;
   if(r.justification)h+=`<div class="pk-block"><h4>Justification</h4><p>${esc(r.justification)}</p></div>`;
   const forms=formsForItem(r),saved=CCR[r.id];
-  let odSeen=false;
   if(!forms.length)h+='<div class="pk-nocr">No CCR forms apply to this change.</div>';
   else if(!saved)h+=`<div class="pk-nocr">CCR not started. Forms that apply: ${esc(forms.map(d=>d.definition.short||d.title).join(', '))}.</div>`;
   else forms.forEach(d=>{
@@ -3854,9 +3853,7 @@ function pkItemHTML(r,showBlank,plan){
     }
     if(OD_RENDER[d.form_key]){   // OHSU forms print in the form's own layout
       const mg=plan&&plan.host.r.id===r.id&&plan.host.d.form_key===d.form_key?plan.srcs:null;
-      let doc=OD_RENDER[d.form_key](d,r,w,mg);
-      if(!odSeen){doc=doc.replace('<div class="od">','<div class="od od-first">');odSeen=true;}   // first form shares the change's header page
-      h+=doc;return;
+      h+=OD_RENDER[d.form_key](d,r,w,mg);return;
     }
     const p=formProgress(d,r,w);
     let body='';
