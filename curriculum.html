@@ -2340,6 +2340,12 @@ function sbsSt(r){return [r.ps,r.os].find(x=>x&&x!=='Same')||r.ps||r.os||'';}
 function sbsNorm(r){const st=sbsSt(r);return {...r,os:st,ps:st};}
 const SBS_EDIT_COLS=['oc','ocr','ot','orse','pc','pcr','pt','prse'];
 const SBS_OUT_COLS=['os',...SBS_EDIT_COLS];   // printouts: one status column, then both sides
+// Pick-one questions where a course can need more than one answer (say, a course
+// taught both in person and online). They show as checkboxes. One choice is
+// stored as plain text, like any pick-one answer; two or more as a list.
+const MULTI_FIELDS={ohsu_new_course:new Set(['f20','f28'])};   // Course Grading, Course Delivery
+const isMulti=(d,f)=>!!(d&&f&&f.type==='select'&&MULTI_FIELDS[d.form_key]&&MULTI_FIELDS[d.form_key].has(f.key));
+const multiVals=v=>(Array.isArray(v)?v:[v]).filter(x=>!isBlank(x));
 const clone=o=>JSON.parse(JSON.stringify(o??{}));
 const isBlank=v=>v==null||(typeof v==='string'&&v.trim()==='')||(Array.isArray(v)&&!v.length);
 
@@ -2402,7 +2408,7 @@ function condOK(c,r,w){
   if(c.all)return c.all.every(x=>condOK(x,r,w));
   if(c.any)return c.any.some(x=>condOK(x,r,w));
   if(c.not)return !condOK(c.not,r,w);
-  if(c.f){const v=w[c.f];if(c.has!=null)return Array.isArray(v)&&v.includes(c.has);return c.in?c.in.includes(v):v===c.eq;}
+  if(c.f){const v=w[c.f];if(c.has!=null)return Array.isArray(v)&&v.includes(c.has);return (Array.isArray(v)?v:[v]).some(x=>c.in?c.in.includes(x):x===c.eq);}
   if(c.facet)return (r.change_facets||[]).includes(c.facet);
   if(c.level)return c.level.includes(r.student_level);
   if(c.target)return c.target.includes(r.target_kind);
@@ -2413,13 +2419,16 @@ function visibleSections(d,r,w){
   return ((d.definition&&d.definition.sections)||[]).filter(s=>condOK(s.show_if,r,w))
     .map(s=>({s,fields:(s.fields||[]).filter(f=>condOK(f.show_if,r,w))}));
 }
+// The date a Category II/III form goes to the Provost's Office isn't known while
+// the CCR is being drafted, so it doesn't count toward "filled in" totals.
+const isProvostDate=(d,f)=>REV_FORMS.has(d.form_key)&&f.key==='f1';
 function formProgress(d,r,w){
   let total=0,done=0;
   // With revisions listed, the Summary and prompt 1 are built from them.
   const gen=new Set();
   if(revSupported(d)&&revList(w).length){gen.add('summary');const t=revTargetKey(d);if(t)gen.add(t);}
   visibleSections(d,r,w).forEach(({fields})=>fields.forEach(f=>{
-    if(!ANSWER_TYPES.has(f.type))return;
+    if(!ANSWER_TYPES.has(f.type)||isProvostDate(d,f))return;
     total++;if(gen.has(f.key)||(f.type==='finp'?finHasData(w[f.key]):!isBlank(w[f.key])))done++;
   }));
   return {total,done};
@@ -2834,7 +2843,8 @@ function revCardHTML(rv,i,n,r){
         ||'<span class="muted" style="font-size:12px">None. That’s fine for a program-only revision, like a change in total credits.</span>'}</div>
       ${ed&&(pick.rel.length||pick.other.length)?`<select class="rv-sel" data-rv-item-add aria-label="Add a tracked change"><option value="">Add a tracked change…</option>${
         pick.rel.length?`<optgroup label="Tied to this program">${pick.rel.map(opt).join('')}</optgroup>`:''}${
-        pick.other.length?`<optgroup label="Other course changes this season">${pick.other.map(opt).join('')}</optgroup>`:''}</select>`:''}
+        pick.other.length?`<optgroup label="Other course changes this season">${pick.other.map(opt).join('')}</optgroup>`:''}</select>
+      <div class="ccr-meta">Adding a change fills in a blank title and description from it. You can edit both.</div>`:''}
     </div>
     ${ed?`<label class="rv-share"><input type="checkbox" data-rvf="shared"${rv.shared?' checked':''}> Shared: other programs’ Category II/III forms this season can use this revision</label>`:''}
     ${!ed&&formEd?'<div class="ccr-meta">Written by someone else, so only they or an admin can edit it. You can still keep it on this form or remove it.</div>':''}
@@ -2885,7 +2895,7 @@ function fieldHTML(f,r,w){
   const id='cf-'+f.key;
   const dis=crReadOnly?' disabled':'';
   const num=showNum(f)?`<span class="ccr-num">${esc(f.num)}</span>`:'';
-  const lab=`<label for="${esc(id)}">${num}<span>${esc(sbsDegreeLabel(f,r)||f.label)}</span></label>`;
+  let lab=`<label for="${esc(id)}">${num}<span>${esc(sbsDegreeLabel(f,r)||f.label)}</span></label>`;
   const v=w[f.key];
   let ctl='',meta=[];
   switch(f.type){
@@ -2897,6 +2907,14 @@ function fieldHTML(f,r,w){
       ctl=`<input type="date" id="${esc(id)}" data-k="${esc(f.key)}" value="${esc(v??'')}"${dis}>`;break;
     case 'select':case 'yesno':{
       const opts=fieldOptions(f,r).slice();
+      if(isMulti(crForms[crTab],f)){
+        const on=multiVals(v);on.forEach(x=>{if(!opts.includes(x))opts.push(x);});
+        lab=`<label id="${esc(id)}-lab">${num}<span>${esc(f.label)}</span></label>`;
+        ctl=`<div class="ccr-checks" role="group" aria-labelledby="${esc(id)}-lab">${opts.map(o=>
+          `<label><input type="checkbox" data-mk="${esc(f.key)}" value="${esc(o)}"${on.includes(o)?' checked':''}${dis}> ${esc(o)}</label>`).join('')}</div>`;
+        meta.push('<span>Check all that apply.</span>');
+        break;
+      }
       if(!isBlank(v)&&!opts.includes(v))opts.push(v);
       ctl=`<select id="${esc(id)}" data-k="${esc(f.key)}"${dis}><option value="">—</option>${opts.map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select>`;
       break;
@@ -3376,6 +3394,17 @@ function sbsCompareHTML(rows,cat){
   if(!diff.length&&!D.catOnly.length&&!D.fileOnly.length)h+='<p>✓ The Original side and the catalog agree.</p>';
   return h;
 }
+// Attaching a tracked change starts the revision's write-up from that change:
+// its title, and its "Summary of the change" as the detailed description. Only
+// blank boxes are filled, so nothing typed is replaced, and both stay editable.
+const REV_FROM_ITEM={title:'title',detail:'description'};
+function revFillFrom(rv,it){
+  if(it)Object.entries(REV_FROM_ITEM).forEach(([k,src])=>{if(isBlank(rv[k])&&!isBlank(it[src]))rv[k]=it[src];});
+}
+// Detaching a change takes its text back out, unless it has been edited since.
+function revUnfillFrom(rv,it){
+  if(it)Object.entries(REV_FROM_ITEM).forEach(([k,src])=>{if(!isBlank(it[src])&&rv[k]===it[src])rv[k]='';});
+}
 // Revision cards. Returns true when the event was theirs.
 function revOnInput(e,el,w){
   const r=ITEM_BY_ID[crItemId];
@@ -3390,6 +3419,7 @@ function revOnInput(e,el,w){
   if(el.dataset.rvItemAdd!==undefined){
     if(e.type!=='change'||!el.value)return true;
     rv.item_ids=[...new Set([...(rv.item_ids||[]),el.value])];
+    revFillFrom(rv,ITEM_BY_ID[el.value]);
     markDirty();reRenderBody();return true;
   }
   const k=el.dataset.rvf;if(!k)return true;
@@ -3416,6 +3446,7 @@ function revOnClick(e,w){
     const id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^Math.random()*16>>c/4).toString(16));
     // On a course change's form, a new revision starts out covering that change.
     crRevEdit[id]={id,season_id:r.season_id,title:'',detail:'',item_ids:r.target_kind==='course'?[r.id]:[],shared:false,created_by:MY_UID,_new:true};
+    if(r.target_kind==='course')revFillFrom(crRevEdit[id],r);
     (Array.isArray(w._revs)?w._revs:(w._revs=[])).splice(revIdsOf(w).length,0,id);
     w._revs=revIdsOf(w);
     markDirty();reRenderBody();
@@ -3443,7 +3474,7 @@ function revOnClick(e,w){
   const ir=e.target.closest('[data-rv-item-rm]');
   if(ir){
     const card=ir.closest('[data-rv]'),rv=card&&revWork(card.dataset.rv);
-    if(rv&&revCanEdit(rv)){rv.item_ids=(rv.item_ids||[]).filter(x=>x!==ir.dataset.rvItemRm);markDirty();reRenderBody();}
+    if(rv&&revCanEdit(rv)){rv.item_ids=(rv.item_ids||[]).filter(x=>x!==ir.dataset.rvItemRm);revUnfillFrom(rv,ITEM_BY_ID[ir.dataset.rvItemRm]);markDirty();reRenderBody();}
     return true;
   }
   return false;
@@ -3468,6 +3499,16 @@ function ccrOnInput(e){
     if(JSON.stringify(w[k]||[])===JSON.stringify(vals))return;
     w[k]=vals;
     markDirty();reRenderBody();   // "Other, describe" may appear or disappear
+    return;
+  }
+  if(el.dataset.mk){
+    const k=el.dataset.mk,at=el.value;
+    const vals=[...$('cr-body').querySelectorAll(`input[data-mk="${k}"]:checked`)].map(x=>x.value);
+    const nv=vals.length>1?vals:(vals[0]||'');
+    if(JSON.stringify(w[k]??'')===JSON.stringify(nv))return;
+    w[k]=nv;
+    markDirty();reRenderBody();   // branching may have changed
+    [...$('cr-body').querySelectorAll(`input[data-mk="${k}"]`)].find(x=>x.value===at)?.focus();
     return;
   }
   if(el.dataset.sbsk){
