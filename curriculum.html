@@ -891,6 +891,13 @@ document.addEventListener('click',function(e){
           <button type="button" class="btn btn-s" id="im-link-add">Add link</button>
         </div>
 
+        <div class="sect" id="im-adm-sect">Proposal admins</div>
+        <div class="full" id="im-adm-wrap">
+          <div id="im-adm-list"></div>
+          <select id="im-adm-add" aria-label="Add a proposal admin"></select>
+          <div class="hint" id="im-adm-hint"></div>
+        </div>
+
         <div class="sect" id="im-hist-sect">History</div>
         <div class="full" id="im-hist-wrap"><button type="button" class="btn btn-s" id="im-hist-btn">Show history</button></div>
         <div class="hist" id="im-hist"></div>
@@ -1027,6 +1034,12 @@ let LINKS=[];               // cc_item_links rows
 let PROG={};                // item id -> cc_item_progress row
 let PROGRAMS={},COURSES={},FACULTY={};
 let LOCKED=false,LOCK_MSG='';
+// Proposal admins (cc_012)
+let PA_READY=false;         // false until cc_012 has been run
+let MY_ADMIN=new Set();     // item ids I administer through a grant (from the database)
+let ITEM_ADMINS=[];         // cc_item_admins rows
+let CANDIDATES=[];          // editors and viewers who can be named (curriculum admins only)
+let imAdmins=new Set();     // user ids named on the item open in the modal
 let SEASON_ID=null;         // season shown on Tracker + Report
 let SETUP_SEASON_ID=null;   // season shown in Season setup → calendar
 let itemId=null;            // item open in modal (null = new)
@@ -1055,7 +1068,9 @@ const isAdmin=()=>TIER==='admin';
 const isEditor=()=>TIER==='editor';
 const canRead=()=>TIER==='admin'||TIER==='editor'||TIER==='viewer';
 const canCreate=()=>!LOCKED&&(isAdmin()||isEditor());
-const canEditItem=r=>!LOCKED&&!!r&&(isAdmin()||(isEditor()&&r.created_by===MY_UID));
+// Curriculum admin, or named an admin of the proposal this change belongs to.
+const canAdminItem=r=>!LOCKED&&!!r&&(isAdmin()||MY_ADMIN.has(r.id));
+const canEditItem=r=>canAdminItem(r)||(!LOCKED&&!!r&&isEditor()&&r.created_by===MY_UID);
 
 /* ── LABELS ── */
 const CAT_LBL={1:'Total (1)',2:'Major (2)',3:'Minor (3)'};
@@ -1310,6 +1325,16 @@ async function loadData(){
   PREREQ=prqR.error?[]:(prqR.data||[]);
   PREREQ_GRP=pgrR.error?[]:(pgrR.data||[]);
   COREQ=crqR.error?[]:(crqR.data||[]);
+
+  // Proposal admins (cc_012). Not fatal: before it runs, the field stays hidden.
+  const [myR,iaR,cdR]=await Promise.all([
+    sb.rpc('cc_my_admin_items'),q('cc_item_admins'),
+    isAdmin()?sb.rpc('cc_admin_candidates'):Promise.resolve({data:[]})
+  ]);
+  PA_READY=!myR.error&&!iaR.error&&!cdR.error;
+  MY_ADMIN=new Set(PA_READY?(myR.data||[]).map(x=>typeof x==='string'?x:x.cc_my_admin_items):[]);
+  ITEM_ADMINS=PA_READY?(iaR.data||[]):[];
+  CANDIDATES=PA_READY?(cdR.data||[]):[];
 
   SEASONS=(seR.data||[]).sort((a,b)=>String(b.label).localeCompare(String(a.label)));
   STAGES={}; (stR.data||[]).forEach(s=>{STAGES[s.id]=s;});
@@ -1799,6 +1824,9 @@ function openItem(id,src){
   renderLinks();
   fillLinkItemSelect();
 
+  imAdmins=new Set(r?ITEM_ADMINS.filter(a=>a.item_id===r.id).map(a=>a.user_id):[]);
+  renderItemAdmins();
+
   // History (admins + editors can read the audit trail)
   const showHist=!!r&&(isAdmin()||isEditor());
   $('im-hist-sect').style.display=showHist?'':'none';
@@ -1814,6 +1842,7 @@ function openItem(id,src){
   if(cloneSrc)hint.push(`Copied from ${itemRef(cloneSrc)}. Stage dates, links and the CCR start fresh.`);
   if(!r&&isEditor())hint.push('New changes wait for an admin to approve them.');
   if(r&&imReadOnly&&!LOCKED)hint.push(TIER==='viewer'?'View only.':'Only the person who entered this change (or an admin) can edit it.');
+  if(r&&!isAdmin()&&MY_ADMIN.has(r.id))hint.push('You’re an admin for this proposal.');
   if(LOCKED)hint.push('Editing is locked.');
   if(r&&r.created_by===MY_UID)hint.push('You entered this change.');
   const pmM=r&&pairMissing(r);
@@ -1822,10 +1851,10 @@ function openItem(id,src){
 
   const own=r&&r.created_by===MY_UID;
   $('btn-im-save').style.display=imReadOnly?'none':'';
-  $('btn-im-approve').style.display=(r&&isAdmin()&&!LOCKED&&r.approval_state==='pending_add')?'':'none';
-  $('btn-im-restore').style.display=(r&&isAdmin()&&!LOCKED&&r.approval_state==='pending_delete')?'':'none';
-  $('btn-im-harddel').style.display=(r&&isAdmin()&&!LOCKED)?'':'none';
-  $('btn-im-reqdel').style.display=(r&&isEditor()&&own&&!LOCKED&&r.approval_state!=='pending_delete')?'':'none';
+  $('btn-im-approve').style.display=(r&&canAdminItem(r)&&r.approval_state==='pending_add')?'':'none';
+  $('btn-im-restore').style.display=(r&&canAdminItem(r)&&r.approval_state==='pending_delete')?'':'none';
+  $('btn-im-harddel').style.display=(r&&canAdminItem(r))?'':'none';
+  $('btn-im-reqdel').style.display=(r&&isEditor()&&own&&!canAdminItem(r)&&!LOCKED&&r.approval_state!=='pending_delete')?'':'none';
   $('btn-im-ccr').style.display=r?'':'none';
   $('btn-im-clone').style.display=(r&&canCreate())?'':'none';
   openM('mo-item');
@@ -2040,6 +2069,15 @@ async function saveItem(){
       if(error){problems.push('links: '+error.message);break;}
     }
 
+    // Proposal admins: only a curriculum admin can change them.
+    if(PA_READY&&isAdmin()){
+      const had=new Set(ITEM_ADMINS.filter(a=>a.item_id===id).map(a=>a.user_id));
+      const add=[...imAdmins].filter(u=>!had.has(u)).map(u=>({item_id:id,user_id:u}));
+      const rm=[...had].filter(u=>!imAdmins.has(u));
+      if(add.length){const {error}=await sb.from('cc_item_admins').insert(add);if(error)problems.push('proposal admins: '+error.message);}
+      if(rm.length){const {error}=await sb.from('cc_item_admins').delete().eq('item_id',id).in('user_id',rm);if(error)problems.push('proposal admins: '+error.message);}
+    }
+
     closeM('mo-item');
     await reload();
     if(problems.length)setSS('⚠ Change saved, but '+problems.join('; '));
@@ -2056,6 +2094,18 @@ async function saveItem(){
       $('cfm-ok').textContent='Copy';$('cfm-ok').className='btn btn-p';
     }
   }finally{btn.disabled=false;}
+}
+function renderItemAdmins(){
+  const on=PA_READY&&isAdmin();
+  $('im-adm-sect').style.display=on?'':'none';
+  $('im-adm-wrap').style.display=on?'':'none';
+  if(!on)return;
+  const who=u=>(CANDIDATES.find(c=>c.user_id===u)||{}).email||'A user without editor or viewer access';
+  $('im-adm-list').innerHTML=[...imAdmins].map(u=>`<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span>${esc(who(u))}</span><button type="button" class="btn btn-s" data-adm-rm="${esc(u)}"${LOCKED?' disabled':''}>Remove</button></div>`).join('');
+  $('im-adm-add').innerHTML='<option value="">Add an editor or viewer…</option>'+
+    CANDIDATES.filter(c=>!imAdmins.has(c.user_id)).map(c=>`<option value="${esc(c.user_id)}">${esc(c.email)} (${esc(c.level)})</option>`).join('');
+  $('im-adm-add').disabled=LOCKED;
+  $('im-adm-hint').textContent='They get admin rights on this change, its linked course changes and, for a program change, that program’s course changes this season. Takes effect when you save.';
 }
 async function setApproval(id,state,msg){
   const ok=await sbSave(sb.from('cc_items').update({approval_state:state}).eq('id',id),msg);
@@ -2116,6 +2166,11 @@ function histText(h){
     const row=h.action==='DELETE'?o:n;
     const d=linkDesc(row,itemId);
     return (h.action==='DELETE'?'Unlinked: ':'Linked: ')+d.rel.toLowerCase()+' '+itemRef(ITEM_BY_ID[d.other]);
+  }
+  if(h.table_name==='cc_item_admins'){
+    const row=h.action==='DELETE'?o:n;
+    const c=CANDIDATES.find(x=>x.user_id===row.user_id);
+    return (h.action==='DELETE'?'Removed proposal admin':'Added proposal admin')+(c?': '+c.email:'');
   }
   return h.table_name+' '+h.action.toLowerCase();
 }
@@ -2814,7 +2869,12 @@ function revUses(id,exceptItem){
   });
   return [...out].map(i=>ITEM_BY_ID[i]).filter(Boolean);
 }
-function revCanEdit(rv){return !crReadOnly&&!LOCKED&&(isAdmin()||(isEditor()&&(rv._new||rv.created_by===MY_UID)));}
+// Mirrors cc_is_rev_admin(): a proposal admin's revisions stay inside the proposal and aren't shared.
+function revInMyProposal(rv){
+  return !(REVS[rv.id]||{}).shared&&ITEMS.some(x=>x.season_id===rv.season_id&&MY_ADMIN.has(x.id))&&
+    (rv.item_ids||[]).every(i=>MY_ADMIN.has(i));
+}
+function revCanEdit(rv){return !crReadOnly&&!LOCKED&&(isAdmin()||(isEditor()&&(rv._new||rv.created_by===MY_UID))||revInMyProposal(rv));}
 function revWork(id){if(!crRevEdit[id]&&REVS[id])crRevEdit[id]=clone(REVS[id]);return crRevEdit[id]||null;}
 // Course changes a revision can cover: this program's first, then the rest of the season.
 function revPickable(r,rv){
@@ -3693,7 +3753,7 @@ async function dropOrphanRevisions(before,after,iid){
   for(const fk of REV_FORMS)for(const id of ids(fk)){
     const rv=REVS[id];
     if(now.has(id)||!rv||rv.shared||revUses(id,iid).length)continue;
-    if(!(isAdmin()||rv.created_by===MY_UID))continue;
+    if(!(isAdmin()||rv.created_by===MY_UID||revInMyProposal(rv)))continue;
     const {error}=await sb.from('cc_revisions').delete().eq('id',id);
     if(error)warn.push('removed revision not deleted: '+error.message);else delete REVS[id];
   }
@@ -5247,6 +5307,8 @@ function wire(){
   $('btn-p-pptx').onclick=downloadProgressPptx;
 
   // CCR packets
+  $('im-adm-add').addEventListener('change',()=>{const u=val('im-adm-add');if(u){imAdmins.add(u);renderItemAdmins();}});
+  $('im-adm-list').addEventListener('click',e=>{const b=e.target.closest('[data-adm-rm]');if(b){imAdmins.delete(b.dataset.admRm);renderItemAdmins();}});
   $('k-season').addEventListener('change',()=>{PACKET_KEY='';setSeason(val('k-season'));});
   $('k-pack').addEventListener('change',()=>{PACKET_KEY=val('k-pack');renderPackets();});
   $('k-notes').addEventListener('change',renderPackets);
